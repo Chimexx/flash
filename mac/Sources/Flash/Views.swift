@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 
 let blue = Color(red: 31 / 255, green: 94 / 255, blue: 1)
 
+/// Windows are white on macOS 26 and grey before it, so cards need a different fill to stand out.
+var cardFill: Color { if #available(macOS 26, *) { return Color(nsColor: .quaternarySystemFill) } else { return Color(nsColor: .controlBackgroundColor) } }
+
 struct Bolt: Shape {
     func path(in r: CGRect) -> Path {
         var p = Path(); let k = r.width / 48
@@ -14,9 +17,9 @@ struct Bolt: Shape {
     }
 }
 struct PhoneShape: View { var w: CGFloat; var body: some View { let k = w / 26
-    ZStack { RoundedRectangle(cornerRadius: 6 * k).stroke(lineWidth: 2.6 * k).frame(width: 22 * k, height: 40 * k); Capsule().frame(width: 6.6 * k, height: 2.6 * k).offset(y: 14.5 * k) }.frame(width: w, height: 44 * k).accessibilityHidden(true) } }
+    ZStack { RoundedRectangle(cornerRadius: 6 * k).stroke(Color.primary, lineWidth: 2.6 * k).frame(width: 22 * k, height: 40 * k); Capsule().fill(Color.primary).frame(width: 6.6 * k, height: 2.6 * k).offset(y: 14.5 * k) }.foregroundStyle(Color.primary).frame(width: w, height: 44 * k).accessibilityHidden(true) } }
 struct LaptopShape: View { var w: CGFloat; var body: some View { let k = w / 54
-    ZStack(alignment: .top) { RoundedRectangle(cornerRadius: 4 * k).stroke(lineWidth: 2.6 * k).frame(width: 38 * k, height: 27 * k).offset(y: 3 * k); Capsule().frame(width: 52 * k, height: 2.6 * k).offset(y: 35 * k) }.frame(width: w, height: 40 * k, alignment: .top).accessibilityHidden(true) } }
+    ZStack(alignment: .top) { RoundedRectangle(cornerRadius: 4 * k).stroke(Color.primary, lineWidth: 2.6 * k).frame(width: 38 * k, height: 27 * k).offset(y: 3 * k); Capsule().fill(Color.primary).frame(width: 52 * k, height: 2.6 * k).offset(y: 35 * k) }.foregroundStyle(Color.primary).frame(width: w, height: 40 * k, alignment: .top).accessibilityHidden(true) } }
 
 struct Pill: ButtonStyle {
     var hot = false, height: CGFloat = 30
@@ -214,7 +217,7 @@ struct SetupView: View {
                 item("Location", "macOS needs this to join your phone directly. Flash never reads your location.", w.allowed, w.refused ? "Open Settings" : "Allow") { if w.refused { open("Privacy_LocationServices") } else { w.askLocation() } }
                 Divider()
                 item("Open at login", login.problem ?? "Optional, so Flash is always ready.", login.on, "Turn on") { login.set(true) }
-            }.padding(.horizontal, 16).padding(.vertical, 4).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }.padding(.horizontal, 16).padding(.vertical, 4).background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             Spacer()
             HStack { Text(btOK && w.allowed ? "Next, open Flash on your phone." : btOK ? "Allow Location to continue." : "Allow Bluetooth to continue.").foregroundStyle(.secondary); Spacer(); Button("Continue") { ready = true }.buttonStyle(Pill(hot: true)).disabled(!(btOK && w.allowed)) }
         }.padding(.horizontal, 60).padding(.bottom, 24)
@@ -281,7 +284,7 @@ struct SettingsView: View {
         }.font(.system(size: 13)).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20).frame(width: 560, height: 540)
     }
     private func toggle(_ b: Binding<Bool>) -> some View { Toggle("", isOn: b).toggleStyle(.switch).tint(blue).labelsHidden() }
-    private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(spacing: 0, content: c).padding(.horizontal, 16).padding(.vertical, 2).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+    private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(spacing: 0, content: c).padding(.horizontal, 16).padding(.vertical, 2).background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
     private func row<C: View>(_ a: String, _ b: String?, @ViewBuilder _ c: () -> C) -> some View {
         HStack(spacing: 10) { VStack(alignment: .leading, spacing: 0) { Text(a).fontWeight(.semibold); if let b { Text(b).foregroundStyle(.secondary) } }; Spacer(minLength: 8); c() }.frame(minHeight: 54)
     }
