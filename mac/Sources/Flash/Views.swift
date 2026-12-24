@@ -178,7 +178,7 @@ struct PanelView: View {
             Text(l.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
             Text(l.note).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            HStack(spacing: 8) { Button("Fix connection") { NotificationCenter.default.post(name: .showDoctor, object: nil) }.buttonStyle(Pill(height: 28)); Spacer(); Button(l.toPhone ? "Cancel" : "Close") { e.dismiss() }.buttonStyle(Pill(height: 28)); if l.toPhone { Button("Try again") { e.retry() }.buttonStyle(Pill(hot: true, height: 28)) } }
+            HStack(spacing: 8) { Button("Fix") { NotificationCenter.default.post(name: .showDoctor, object: nil) }.buttonStyle(Pill(height: 28)).help("Check what the connection needs"); Spacer(minLength: 0); Button(l.toPhone ? "Cancel" : "Close") { e.dismiss() }.buttonStyle(Pill(height: 28)); if l.toPhone { Button("Try again") { e.retry() }.buttonStyle(Pill(hot: true, height: 28)) } }
         }
         .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
     }
@@ -365,7 +365,7 @@ struct SettingsView: View {
     private func toggle(_ b: Binding<Bool>) -> some View { Toggle("", isOn: b).toggleStyle(.switch).tint(blue).labelsHidden() }
     private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(spacing: 0, content: c).padding(.horizontal, 16).padding(.vertical, 2).background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
     private func row<C: View>(_ a: String, _ b: String?, @ViewBuilder _ c: () -> C) -> some View {
-        HStack(spacing: 10) { VStack(alignment: .leading, spacing: 0) { Text(a).fontWeight(.semibold); if let b { Text(b).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } }; Spacer(minLength: 8); c() }.frame(minHeight: 54)
+        HStack(spacing: 10) { VStack(alignment: .leading, spacing: 0) { Text(a).fontWeight(.semibold); if let b { Text(b).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } }; Spacer(minLength: 8); c() }.padding(.vertical, 7).frame(minHeight: 54)
     }
 }
 
@@ -385,7 +385,7 @@ struct DoctorView: View {
         var t = [
             Test(name: "Bluetooth", why: e.bluetooth == .unauthorized ? "Not allowed. Turn it on for Flash." : e.bluetooth == .poweredOff ? "Off. Flash uses it to find your phone." : e.bluetooth == .poweredOn ? "On" : "Not started yet", ok: e.bluetooth == .poweredOn, button: e.bluetooth == .unknown ? "Turn on" : "Open Settings") { if e.bluetooth == .unknown { e.bluetoothOn() } else { open(e.bluetooth == .unauthorized ? "com.apple.preference.security?Privacy_Bluetooth" : "com.apple.BluetoothSettings") } },
             Test(name: "Visible to your phone", why: e.visible ? "Yes, as \(e.name)" : "Your phone cannot find this Mac yet.", ok: e.visible, button: "Try again") { e.advertise() },
-            Test(name: "Wi-Fi", why: wifiOn == nil ? "This Mac has no Wi-Fi. Files can only move over a shared network." : wifiOn == true ? "On. It does not need to be connected." : "Off. Files travel over it.", ok: wifiOn == true, button: "Turn on") { w.turnOn() },
+            Test(name: "Wi-Fi", why: wifiOn == nil ? "This Mac has no Wi-Fi. Files can only move over a shared network." : wifiOn == true ? "On. It does not need to be connected." : "Off. Files travel over it.", ok: wifiOn == true, button: wifiOn == nil ? "" : "Turn on") { w.turnOn() },
             Test(name: "Location permission", why: w.allowed ? "Allowed" : "macOS needs this to join your phone directly.", ok: w.allowed, button: w.refused ? "Open Settings" : "Allow") { if w.refused { open("com.apple.preference.security?Privacy_LocationServices") } else { w.askLocation() } },
             Test(name: "Save folder", why: folder ? s.folder.lastPathComponent : "Flash cannot save to \(s.folder.lastPathComponent).", ok: folder, button: "Settings") { NotificationCenter.default.post(name: .showSettings, object: nil) },
             Test(name: s.phone?.name ?? "Your phone", why: s.phone == nil ? "Not paired yet" : e.lastSeen.map { "Last connected \(ago($0))" } ?? "Not connected since Flash opened. Send it something to test.", ok: s.phone == nil ? false : e.lastSeen == nil ? nil : true, button: "Set up") { NotificationCenter.default.post(name: .showSetup, object: nil) }]
@@ -403,7 +403,7 @@ struct DoctorView: View {
                     Spacer(minLength: 8)
                     if x.ok == true { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(blue, in: Circle()).accessibilityLabel("OK") }
                     else if !x.button.isEmpty, x.ok == false || x.name == "Open at login" { Button(x.button, action: x.go).buttonStyle(Pill(hot: x.ok == false)) }
-                }.frame(minHeight: 52)
+                }.padding(.vertical, 7).frame(minHeight: 52)
                 if x.id != t.last?.id { Divider() }
             } }.padding(.horizontal, 16).padding(.vertical, 2).background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
             Text("To test everything, open Flash on your phone, then Settings, Fix connection, Test the connection.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
