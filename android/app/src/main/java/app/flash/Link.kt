@@ -1,0 +1,190 @@
+package app.flash
+
+import android.annotation.SuppressLint
+import android.bluetooth.*
+import android.bluetooth.le.*
+import android.content.Context
+import android.os.ParcelUuid
+import app.flash.core.*
+import org.json.JSONObject
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+
+val SERVICE: UUID = UUID.fromString("F1A50011-5C0E-4B7A-9E55-0F1A5B000002")
+val WAKE: UUID = UUID.fromString("F1A50012-5C0E-4B7A-9E55-0F1A5B000002")
+val CTRL: UUID = UUID.fromString("F1A50013-5C0E-4B7A-9E55-0F1A5B000002")
+val EVT: UUID = UUID.fromString("F1A50014-5C0E-4B7A-9E55-0F1A5B000002")
+private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+class Trouble(val kind: Kind, detail: String = kind.name) : IOException(detail) {
+    enum class Kind { BLUETOOTH_OFF, WIFI_OFF, NOT_FOUND, NOT_PAIRED, NETWORK, JOIN, DECLINED, MAC_FULL, PHONE_FULL, OLD_VERSION, LOST, OTHER }
+}
+
+fun filters(vararg u: UUID) = u.map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }
+
+/** Encrypted Bluetooth LE link to the Mac. Calls block, so use a worker thread. */
+@SuppressLint("MissingPermission")
+class Link(private val c: Context) {
+    private val adapter: BluetoothAdapter? = c.getSystemService(BluetoothManager::class.java).adapter
+    private var gatt: BluetoothGatt? = null
+    private var ctrl: BluetoothGattCharacteristic? = null
+    private val steps = LinkedBlockingQueue<Pair<String, Int>>()
+    private val events = LinkedBlockingQueue<JSONObject>()
+    private val env = Envelope()
+    private var join = Joiner()
+    @Volatile private var mtu = 23
+    @Volatile var stopped = false; private set
+
+    private val cb = object : BluetoothGattCallback() {
+        private fun old(g: BluetoothGatt) = gatt != null && g !== gatt
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
+            if (old(g)) return
+            if (state == BluetoothProfile.STATE_CONNECTED) steps.add("connected" to status)
+            else if (state == BluetoothProfile.STATE_DISCONNECTED) { steps.add("lost" to status); events.add(JSONObject().put("ev", "lost")) }
+        }
+        override fun onMtuChanged(g: BluetoothGatt, m: Int, status: Int) { mtu = m; steps.add("mtu" to status) }
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) { steps.add("services" to status) }
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) { steps.add("notify" to status) }
+        override fun onCharacteristicWrite(g: BluetoothGatt, ch: BluetoothGattCharacteristic, status: Int) { steps.add("write" to status) }
+        @Deprecated("Used below Android 13") override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic) {
+            @Suppress("DEPRECATION") if (android.os.Build.VERSION.SDK_INT < 33) got(ch.value ?: return)
+        }
+        override fun onCharacteristicChanged(g: BluetoothGatt, ch: BluetoothGattCharacteristic, value: ByteArray) = got(value)
+        private fun got(v: ByteArray) {
+            try { synchronized(env) { join.add(v)?.let { events.add(env.open(it)) } } }
+            catch (e: Exception) { events.add(JSONObject().put("ev", "lost").put("why", e.message)) }
+        }
+    }
+
+    private fun step(name: String, seconds: Long) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
+        while (true) {
+            val s = steps.poll(end - System.nanoTime(), TimeUnit.NANOSECONDS) ?: throw Trouble(Trouble.Kind.LOST, "Bluetooth: no '$name'")
+            if (stopped) throw Cancelled()
+            if (s.first == "lost") throw Trouble(Trouble.Kind.LOST, "Bluetooth: lost at '$name' (${s.second})")
+            if (s.first == name) { if (s.second != 0) throw Trouble(Trouble.Kind.LOST, "Bluetooth: '$name' failed (${s.second})"); return }
+        }
+    }
+
+    fun find(seconds: Long): BluetoothDevice {
+        val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: throw Trouble(Trouble.Kind.BLUETOOTH_OFF)
+        val found = LinkedBlockingQueue<BluetoothDevice>()
+        val scan = object : ScanCallback() { override fun onScanResult(type: Int, r: ScanResult) { found.add(r.device) } }
+        scanner.startScan(filters(SERVICE, WAKE), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
+        try {
+            repeat((seconds * 5).toInt()) { if (stopped) throw Cancelled(); found.poll(200, TimeUnit.MILLISECONDS)?.let { d -> return d } }
+            throw Trouble(Trouble.Kind.NOT_FOUND)
+        } finally { runCatching { scanner.stopScan(scan) } }
+    }
+
+    fun connect(d: BluetoothDevice) {
+        var last: Exception? = null
+        repeat(3) { n ->
+            if (stopped) throw Cancelled()
+            try {
+                drop(); steps.clear(); events.clear(); env.reset(); join = Joiner(); mtu = 23
+                // A Mac also offers classic Bluetooth, which has no Flash service, so ask for LE.
+                val g = d.connectGatt(c, false, cb, BluetoothDevice.TRANSPORT_LE); gatt = g
+                step("connected", 12); g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+                g.requestMtu(517); step("mtu", 5)
+                g.discoverServices(); step("services", 10)
+                val s = g.getService(SERVICE) ?: run {
+                    // The phone may hold an old copy of the Mac's service list.
+                    runCatching { g.javaClass.getMethod("refresh").invoke(g) }; throw Trouble(Trouble.Kind.LOST, "Flash service missing")
+                }
+                ctrl = s.getCharacteristic(CTRL); val e = s.getCharacteristic(EVT)
+                g.setCharacteristicNotification(e, true)
+                val x = e.getDescriptor(CCCD); val on = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                if (android.os.Build.VERSION.SDK_INT >= 33) g.writeDescriptor(x, on) else @Suppress("DEPRECATION") { x.value = on; g.writeDescriptor(x) }
+                step("notify", 5)
+                return
+            } catch (x: Cancelled) { throw x } catch (x: Exception) { last = x; drop(); Thread.sleep(400L * (n + 1)) }
+        }
+        throw last!!
+    }
+
+    @Synchronized fun send(j: JSONObject) {
+        val g = gatt ?: throw Trouble(Trouble.Kind.LOST, "not connected"); val ch = ctrl!!
+        val m = synchronized(env) { env.wrap(j) }
+        for (part in Chunks.split(m, minOf(mtu - 3, 500))) {
+            val ok = if (android.os.Build.VERSION.SDK_INT >= 33) g.writeCharacteristic(ch, part, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothStatusCodes.SUCCESS
+            else @Suppress("DEPRECATION") { ch.value = part; g.writeCharacteristic(ch) }
+            if (!ok) throw Trouble(Trouble.Kind.LOST, "Bluetooth: write refused")
+            step("write", 8)
+        }
+    }
+
+    fun await(seconds: Long, vararg names: String): JSONObject {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds)
+        while (true) {
+            val e = events.poll(end - System.nanoTime(), TimeUnit.NANOSECONDS) ?: throw Trouble(Trouble.Kind.LOST, "Mac did not answer '${names.first()}'")
+            if (stopped) throw Cancelled()
+            when (val n = e.optString("ev")) {
+                in names -> return e
+                "lost" -> throw Trouble(Trouble.Kind.LOST, "Bluetooth link lost")
+                "cancel" -> throw Cancelled()
+                "no" -> throw Trouble(runCatching { Trouble.Kind.valueOf(e.optString("kind")) }.getOrDefault(Trouble.Kind.OTHER), e.optString("why", n))
+            }
+        }
+    }
+    /** After a broken transfer: did the Mac cancel, or say why? */
+    fun reason() { while (true) { val e = events.poll(700, TimeUnit.MILLISECONDS) ?: return; when (e.optString("ev")) { "cancel" -> throw Cancelled()
+        "no" -> throw Trouble(runCatching { Trouble.Kind.valueOf(e.optString("kind")) }.getOrDefault(Trouble.Kind.OTHER), e.optString("why")) } } }
+
+    /** Proves to each other that they are paired, then encrypts everything after. */
+    fun hello(m: Mac): Session {
+        val nP = Crypto.random(16)
+        send(JSONObject().put("op", "hello").put("v", 1).put("id", m.id).put("n", Crypto.hex(nP)))
+        val h = await(8, "hello")
+        val s = Session(m.secret, nP, Crypto.unhex(h.getString("n")))
+        if (!Crypto.same(s.proof("mac"), Crypto.unhex(h.getString("mac")))) throw Trouble(Trouble.Kind.NOT_PAIRED)
+        send(JSONObject().put("op", "auth").put("mac", Crypto.hex(s.proof("phone"))))
+        synchronized(env) { env.secure(s.key("ble p2m"), s.key("ble m2p")) }
+        return s
+    }
+
+    fun stop() { stopped = true; steps.add("stopped" to 0); events.add(JSONObject().put("ev", "stopped")) }
+    private fun drop() { gatt?.let { runCatching { it.disconnect() }; runCatching { it.close() } }; gatt = null }
+    fun close() = drop()
+}
+
+/** First time setup with a Mac. The same six digits appear on both screens. */
+class Pairing(private val c: Context) {
+    private val link = Link(c)
+    lateinit var name: String; private set
+    private lateinit var secret: ByteArray
+
+    fun find(): String {
+        val end = System.currentTimeMillis() + 60_000
+        while (true) try {
+            link.connect(link.find(20)); link.send(JSONObject().put("op", "who"))
+            val w = link.await(6, "who"); name = w.getString("name")
+            if (!w.optBoolean("open")) throw Trouble(Trouble.Kind.NOT_FOUND, "setup is not open on the Mac")
+            return name
+        } catch (e: Cancelled) { throw e } catch (e: Trouble) {
+            link.close(); if (e.kind == Trouble.Kind.BLUETOOTH_OFF || System.currentTimeMillis() > end) throw e; Thread.sleep(1200)
+        }
+    }
+    fun digits(): String {
+        val k = Crypto.newKeys(); val pk = Crypto.encode(k.public); val nP = Crypto.random(16)
+        link.send(JSONObject().put("op", "pair").put("v", 1).put("name", phoneName(c)).put("commit", Crypto.hex(Crypto.commit(pk, nP))))
+        val m = link.await(10, "pairkey"); val pkM = Crypto.unhex(m.getString("pk")); val nM = Crypto.unhex(m.getString("n"))
+        link.send(JSONObject().put("op", "reveal").put("pk", Crypto.hex(pk)).put("n", Crypto.hex(nP)))
+        secret = Crypto.pairSecret(Crypto.agree(k.private, Crypto.decode(pkM)), nP, nM)
+        return Crypto.code(pk, pkM, nP, nM)
+    }
+    /** The user said the digits match here. Waits for the same on the Mac. */
+    fun confirm() {
+        link.send(JSONObject().put("op", "ok").put("mac", Crypto.hex(Crypto.hmac(secret, "phone ok".toByteArray()))))
+        val r = link.await(120, "ok")
+        if (!Crypto.same(Crypto.unhex(r.getString("mac")), Crypto.hmac(secret, "mac ok".toByteArray()))) throw Trouble(Trouble.Kind.NOT_PAIRED)
+        Store.pair(Mac(Crypto.pairId(secret), name, secret, System.currentTimeMillis()))
+        close()
+    }
+    fun reject() { runCatching { link.send(JSONObject().put("op", "no")) }; close() }
+    fun close() { link.stop(); link.close() }
+}
+
+fun phoneName(c: Context): String = android.provider.Settings.Global.getString(c.contentResolver, android.provider.Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
