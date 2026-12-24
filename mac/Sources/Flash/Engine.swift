@@ -1,0 +1,307 @@
+import AppKit
+import Combine
+import CoreBluetooth
+import FlashCore
+import UserNotifications
+
+private let SERVICE = CBUUID(string: "F1A50011-5C0E-4B7A-9E55-0F1A5B000002")
+private let WAKE = CBUUID(string: "F1A50012-5C0E-4B7A-9E55-0F1A5B000002")
+private let CTRL = CBUUID(string: "F1A50013-5C0E-4B7A-9E55-0F1A5B000002")
+private let EVT = CBUUID(string: "F1A50014-5C0E-4B7A-9E55-0F1A5B000002")
+
+enum Phase { case looking, connecting, moving, done, failed, askReceive, askWifi }
+struct Live {
+    var toPhone: Bool, title: String, ext: String, phase: Phase
+    var sent: Int64 = 0, total: Int64 = 0, left: Int?, note = "", icon: NSImage?, viaPhone = false
+    var part: Double { phase == .done ? 1 : total > 0 ? min(1, Double(sent) / Double(total)) : 0 }
+}
+enum Pairing: Equatable { case none, digits(String, String), waiting(String, String), done, failed(String) }
+
+/// Everything between the Mac and the phone. State changes on the main thread; transfers run on their own.
+final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNUserNotificationCenterDelegate {
+    static let shared = Engine()
+    @Published var live: Live?
+    @Published var pairing = Pairing.none
+    @Published var bluetooth = CBManagerState.unknown
+    @Published var lastSeen: Date?
+    @Published var missed = false
+    var setupOpen = false
+    let wifi = Wifi()
+    private let store = Store.shared
+    private var pm: CBPeripheralManager?
+    private var evt: CBMutableCharacteristic!
+    private var out: [Data] = [], join = Joiner(), env = Envelope()
+    private var central: CBCentral?
+    private var listener: Listener?
+    private let work = DispatchQueue(label: "flash.work")
+    private var queue: [Job] = [], wakeTimer: Timer?, clear: Timer?, activity: NSObjectProtocol?
+
+    // pairing in progress
+    private var keys = PairKeys(), commit = Data(), nM = Data(), secret = Data(), pairName = "", phoneOK = false, macOK = false
+    // one connection
+    private var nP = Data(), session: Session?, up: JSON?, down: Job?, joined = false, askTimer: Timer?, afterAsk: ((Bool) -> Void)?
+    private let lock = NSLock()
+    private var tcp: (Data, Data, Bool, Job?)?, socket: Socket?, stopFlag = false
+    private var stopping: Bool { lock.lock(); defer { lock.unlock() }; return stopFlag }
+
+    func start() {
+        UNUserNotificationCenter.current().delegate = self
+        listener = try? Listener { [weak self] s in self?.serve(s) }
+        work.async { self.wifi.recover() }
+        if store.phone != nil { bluetoothOn() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.advertise() }
+    }
+    /// The first use shows the Bluetooth prompt, so setup calls it when the user asks.
+    func bluetoothOn() { if pm == nil { pm = CBPeripheralManager(delegate: self, queue: .main) } }
+    var name: String { Host.current().localizedName ?? "Mac" }
+
+    // MARK: Bluetooth
+
+    func peripheralManagerDidUpdateState(_ p: CBPeripheralManager) {
+        bluetooth = p.state
+        guard p.state == .poweredOn else { central = nil; return }
+        p.removeAllServices()
+        evt = CBMutableCharacteristic(type: EVT, properties: [.notify], value: nil, permissions: [.readable])
+        let c = CBMutableCharacteristic(type: CTRL, properties: [.write], value: nil, permissions: [.writeable])
+        let s = CBMutableService(type: SERVICE, primary: true); s.characteristics = [c, evt]
+        p.add(s); advertise(); if !queue.isEmpty { wake() }
+    }
+    private var waking: Bool { wakeTimer != nil }
+    private func advertise() { guard let p = pm, p.state == .poweredOn else { return }; p.stopAdvertising(); p.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [waking ? WAKE : SERVICE]]) }
+
+    private func tell(_ j: JSON) {
+        guard Thread.isMainThread else { DispatchQueue.main.async { self.tell(j) }; return }
+        guard let c = central, let m = try? env.wrap(j) else { return }
+        out += Chunks.split(m, min(c.maximumUpdateValueLength, 500)); flush()
+    }
+    private func flush() { while let d = out.first, pm?.updateValue(d, for: evt, onSubscribedCentrals: nil) == true { out.removeFirst() } }
+    func peripheralManagerIsReady(toUpdateSubscribers p: CBPeripheralManager) { flush() }
+
+    func peripheralManager(_ p: CBPeripheralManager, central c: CBCentral, didSubscribeTo ch: CBCharacteristic) {
+        if central != nil { drop() }
+        central = c; p.setDesiredConnectionLatency(.low, for: c); out = []; join = Joiner(); env = Envelope(); session = nil; up = nil; down = nil
+        lock.lock(); stopFlag = false; tcp = nil; lock.unlock()
+    }
+    func peripheralManager(_ p: CBPeripheralManager, central c: CBCentral, didUnsubscribeFrom ch: CBCharacteristic) { if c.identifier == central?.identifier { drop() } }
+
+    func peripheralManager(_ p: CBPeripheralManager, didReceiveWrite r: [CBATTRequest]) {
+        guard let first = r.first else { return }
+        p.respond(to: first, withResult: .success)
+        guard first.central.identifier == central?.identifier else { return }
+        var d = Data(); r.sorted { $0.offset < $1.offset }.forEach { d.append($0.value ?? Data()) }
+        do { if let m = try join.add(d) { try got(env.open(m)) } }
+        catch { NSLog("Flash: message refused: %@", "\(error)"); tell(["ev": "no", "kind": "LOST", "why": "\(error)"]) }
+    }
+
+    // MARK: Messages
+
+    private func got(_ m: JSON) throws {
+        let op = m.text("op") ?? ""
+        if env.isSecure { try gotSecure(op, m); return }
+        switch op {
+        case "who": tell(["ev": "who", "name": name, "open": setupOpen && store.phone == nil])
+        case "pair":
+            guard setupOpen, store.phone == nil, let c = m.bytes("commit"), c.count == 32 else { tell(["ev": "no", "kind": "NOT_FOUND"]); return }
+            guard m.number("v") == 1 else { tell(["ev": "no", "kind": "OLD_VERSION"]); return }
+            keys = PairKeys(); nM = FlashCrypto.random(16); commit = c; secret = Data(); pairName = String((m.text("name") ?? "Phone").prefix(60)); phoneOK = false; macOK = false
+            tell(["ev": "pairkey", "pk": hex(keys.publicKey), "n": hex(nM)])
+        case "reveal":
+            guard let pk = m.bytes("pk"), let n = m.bytes("n"), n.count == 16, commit.count == 32, FlashCrypto.same(FlashCrypto.commit(pk, n), commit) else { throw Problem("pairing check failed") }
+            secret = try keys.secret(with: pk, nP: n, nM: nM); commit = Data()
+            pairing = .digits(FlashCrypto.code(pkP: pk, pkM: keys.publicKey, nP: n, nM: nM), pairName)
+        case "ok":
+            guard !secret.isEmpty, let h = m.bytes("mac"), FlashCrypto.same(h, FlashCrypto.hmac(secret, Data("phone ok".utf8))) else { throw Problem("pairing check failed") }
+            phoneOK = true; try pairedIfReady()
+        case "no": secret = Data(); pairing = .failed("The numbers did not match. Try again on your phone.")
+        case "hello":
+            guard m.number("v") == 1 else { tell(["ev": "no", "kind": "OLD_VERSION"]); return }
+            guard let ph = store.phone, let s = store.secret, m.text("id") == ph.id, let n = m.bytes("n"), n.count == 16 else { tell(["ev": "no", "kind": "NOT_PAIRED"]); return }
+            let mine = FlashCrypto.random(16); let x = Session(secret: s, nP: n, nM: mine); session = x
+            tell(["ev": "hello", "n": hex(mine), "mac": hex(x.proof("mac"))])
+        case "auth":
+            guard let s = session, let h = m.bytes("mac"), FlashCrypto.same(h, s.proof("phone")) else { session = nil; tell(["ev": "no", "kind": "NOT_PAIRED"]); return }
+            env.secure(out: s.key("ble m2p"), in: s.key("ble p2m"))
+        default: break
+        }
+    }
+
+    func answer(_ yes: Bool) {
+        guard case .digits(let c, let n) = pairing else { return }
+        if yes { macOK = true; pairing = .waiting(c, n); tell(["ev": "ok", "mac": hex(FlashCrypto.hmac(secret, Data("mac ok".utf8)))]); do { try pairedIfReady() } catch { pairing = .failed("\(error)") } }
+        else { secret = Data(); pairing = .none; tell(["ev": "no", "kind": "DECLINED"]) }
+    }
+    private func pairedIfReady() throws { guard phoneOK, macOK else { return }; try store.pair(name: pairName, secret: secret); secret = Data(); pairing = .done }
+
+    private func gotSecure(_ op: String, _ m: JSON) throws {
+        switch op {
+        case "hi":
+            lastSeen = Date(); missed = false; store.rename(String((m.text("name") ?? "").prefix(60)))
+            stopWaking(); hold(true); clear?.invalidate()
+            up = m.object("up"); down = queue.first
+            let bytes = up?.number("bytes") ?? 0
+            if up != nil, let free = try? store.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage, free > 0, bytes > free - 200_000_000 { tell(["ev": "no", "kind": "MAC_FULL"]); return }
+            let ask = store.ask && up != nil
+            var s: JSON = ["ev": "state", "name": name, "ips": Wifi.addresses("en").prefix(4).joined(separator: ","), "port": listener?.port ?? 0, "ask": ask]
+            if let j = down { var x: JSON = ["title": j.title, "bytes": j.bytes, "n": j.files.count]; if let t = j.text { x["text"] = t }; s["down"] = x }
+            tell(s)
+            if let u = up { show(false, u.text("title") ?? "Files", bytes, ask ? .askReceive : .connecting) } else if let j = down { show(true, j) }
+            let go = { [self] in if let t = up?.text("text") { received(t); tell(["ev": "got"]) } }
+            if ask { question { [self] ok in if ok { live?.phase = .connecting; tell(["ev": "yes"]); go() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { go() }
+        case "got": if let j = down { finished(j) }
+        case "refuse": if let j = down { queue.removeAll { $0 === j }; down = nil; fail("Not accepted on your phone") }
+        case "go":
+            guard let s = session else { return }
+            lock.lock(); tcp = (s.key("tcp m2p"), s.key("tcp p2m"), m.flag("up"), m.flag("down") ? down : nil); lock.unlock()
+        case "join":
+            guard let n = m.text("ssid"), n.hasPrefix("DIRECT-FL-"), let pw = m.text("pass"), let port = listener?.port else { return }
+            let start = { [self] in
+                joined = true; live?.viaPhone = true
+                work.async { [self] in
+                    do { let ip = try wifi.join(n, pw) { self.stopping }; tell(["ev": "joined", "ip": ip, "port": port]) }
+                    catch is Cancelled {} catch { tell(["ev": "no", "kind": "JOIN", "why": "\(error)"]); DispatchQueue.main.async { self.fail(self.wifi.allowed ? "Could not join your phone's network" : "Allow Location for Flash in System Settings, then try again") } }
+                }
+            }
+            if store.askWifi && Wifi.busy { live?.phase = .askWifi; question { [self] ok in if ok { live?.phase = .connecting; start() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { start() }
+        case "cancel": halt(); live = nil
+        case "bye": drop()
+        default: break
+        }
+    }
+
+    private func question(_ f: @escaping (Bool) -> Void) {
+        afterAsk = f; NotificationCenter.default.post(name: .showPanel, object: nil)
+        askTimer = Timer.scheduledTimer(withTimeInterval: 85, repeats: false) { [weak self] _ in self?.reply(false) }
+    }
+    func reply(_ ok: Bool) { askTimer?.invalidate(); let f = afterAsk; afterAsk = nil; f?(ok) }
+
+    // MARK: Moving files
+
+    private func serve(_ s: Socket) {
+        var t: (Data, Data, Bool, Job?)?
+        for _ in 0..<30 { lock.lock(); t = tcp; tcp = nil; if t != nil { socket = s }; lock.unlock(); if t != nil { break }; usleep(100_000) }
+        guard let (o, i, isUp, job) = t else { s.stop(); return }
+        let r = Records(s, out: o, in: i)
+        do {
+            if isUp {
+                let box = Saver(DispatchQueue.main.sync { store.folder }); let m = Meter(self)
+                try Transfer.receive(r, into: box, stop: { self.stopping }) { n, _ in m.at(n) }
+                DispatchQueue.main.async { self.arrived(box) }
+            }
+            if let j = job {
+                DispatchQueue.main.sync { show(true, j); live?.viaPhone = joined }
+                let m = Meter(self)
+                try Transfer.send(r, id: j.id, files: j.files, stop: { self.stopping }) { n, _ in m.at(n) }
+                DispatchQueue.main.async { self.finished(j) }
+            }
+        } catch {
+            s.stop(); let e = error
+            DispatchQueue.main.async { [self] in
+                if e is Cancelled || stopping { live = nil; if let j = job { queue.removeAll { $0 === j } }; return }
+                NSLog("Flash: transfer stopped: %@", "\(e)")
+                let ns = e as NSError
+                if ns.domain == NSCocoaErrorDomain || (e as? Problem)?.description.hasPrefix("Flash cannot") == true {
+                    let full = ns.code == NSFileWriteOutOfSpaceError
+                    tell(["ev": "no", "kind": full ? "MAC_FULL" : "OTHER", "why": ns.localizedDescription]); fail(full ? "Your Mac is full" : (e as? Problem)?.description ?? ns.localizedDescription)
+                } else {
+                    // The phone reconnects by itself and carries on.
+                    live?.phase = .connecting; clear?.invalidate()
+                    clear = Timer.scheduledTimer(withTimeInterval: 40, repeats: false) { [weak self] _ in if self?.live?.phase == .connecting { self?.fail("The connection dropped") } }
+                }
+            }
+        }
+    }
+    private final class Meter {
+        weak var e: Engine?; var shown = 0.0, first: Int64 = -1; let t0 = ProcessInfo.processInfo.systemUptime
+        init(_ e: Engine) { self.e = e }
+        func at(_ n: Int64) {
+            let now = ProcessInfo.processInfo.systemUptime; if first < 0 { first = n }
+            guard now - shown > 0.05 else { return }; shown = now
+            let rate = now - t0 > 0.7 ? Double(n - first) / (now - t0) : 0
+            DispatchQueue.main.async { [weak e] in guard var l = e?.live, l.phase != .done else { return }; l.phase = .moving; l.sent = n; l.left = rate > 0 ? Int((Double(l.total - n) / rate).rounded(.up)) : nil; e?.live = l }
+        }
+    }
+
+    private func show(_ toPhone: Bool, _ title: String, _ bytes: Int64, _ p: Phase) { live = Live(toPhone: toPhone, title: title, ext: Job.ext(title), phase: p, total: bytes) }
+    private func show(_ up: Bool, _ j: Job) { live = Live(toPhone: true, title: j.title, ext: j.ext, phase: .connecting, total: j.bytes, icon: j.icon) }
+    private func done(_ note: String) { live?.phase = .done; live?.note = note; clear?.invalidate(); clear = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in if self?.live?.phase == .done { self?.live = nil } } }
+    func fail(_ why: String) { if live == nil { return }; live?.phase = .failed; live?.note = why }
+
+    private func arrived(_ b: Saver) {
+        let t = live?.title ?? "Files", n = live?.total ?? 0
+        store.add(Past(title: t, toPhone: false, time: Date(), ext: Job.ext(b.saved.first?.lastPathComponent ?? ""), path: b.top?.path, link: nil))
+        done("Saved in \(store.folder.lastPathComponent)")
+        notify(t.contains(" ") && b.saved.count > 1 ? "\(t) arrived" : t, "From \(store.phone?.name ?? "your phone"), \(size(n))", ["path": b.top?.path ?? ""])
+    }
+    private func finished(_ j: Job) {
+        queue.removeAll { $0 === j }; down = nil
+        store.add(Past(title: j.text.map { String($0.prefix(60)) } ?? j.title, toPhone: true, time: Date(), ext: j.ext, path: nil, link: nil))
+        done(j.text == nil ? "Saved in Downloads/Flash or Gallery" : "Sent")
+    }
+    private func received(_ raw: String) {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines), from = store.phone?.name ?? "your phone"
+        if Job.isLink(t) { store.add(Past(title: t.replacingOccurrences(of: "^https?://", with: "", options: .regularExpression), toPhone: false, time: Date(), ext: "LINK", path: nil, link: t)); notify("Link from \(from)", t, ["link": t]); done("Open it from Recent") }
+        else { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(raw, forType: .string); store.add(Past(title: String(t.prefix(60)), toPhone: false, time: Date(), ext: "TEXT", path: nil, link: nil)); notify("Text from \(from)", "Copied, ready to paste", [:]); done("Copied, ready to paste") }
+    }
+
+    /// The connection ended, or the phone said goodbye.
+    private func drop() {
+        guard central != nil else { return }
+        central = nil; session = nil; env = Envelope(); reply(false)
+        lock.lock(); tcp = nil; let s = socket; socket = nil; lock.unlock()
+        if live?.phase != .done { s?.stop() }
+        if case .waiting = pairing { pairing = .failed("The connection dropped. Try again on your phone.") } else if case .digits = pairing { pairing = .none }
+        if joined { joined = false; work.async { [self] in let ok = wifi.comeBack(); DispatchQueue.main.async { self.live?.viaPhone = false; if !ok { self.notify("Your Wi-Fi did not come back", "Pick your network from the Wi-Fi menu.", [:]) }; self.ended() } } } else { ended() }
+    }
+    private func ended() { hold(false); if let l = live, l.phase == .connecting, !l.toPhone { DispatchQueue.main.asyncAfter(deadline: .now() + 25) { [weak self] in if self?.central == nil, self?.live?.phase == .connecting { self?.live = nil } } }; if !queue.isEmpty, live?.phase != .failed { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in if self?.central == nil, self?.queue.isEmpty == false { self?.wake() } } } }
+    private func hold(_ on: Bool) {
+        if on, activity == nil { activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Moving files") }
+        if !on, let a = activity { ProcessInfo.processInfo.endActivity(a); activity = nil }
+    }
+    private func halt() { lock.lock(); stopFlag = true; let s = socket; lock.unlock(); DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { s?.stop() } }
+
+    // MARK: Sending from the Mac
+
+    func send(_ j: Job) {
+        guard store.phone != nil else { NotificationCenter.default.post(name: .showSetup, object: nil); return }
+        queue.append(j); NotificationCenter.default.post(name: .showPanel, object: nil)
+        if central == nil { show(true, j); wake() }
+    }
+    func send(urls: [URL], data: [(String, Data)] = []) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            do { let j = try Job(urls: urls, data: data); DispatchQueue.main.async { self.send(j) } }
+            catch { DispatchQueue.main.async { self.live = Live(toPhone: true, title: urls.first?.lastPathComponent ?? "Files", ext: "FILE", phase: .failed, note: "\((error as? Problem)?.description ?? error.localizedDescription)"); NotificationCenter.default.post(name: .showPanel, object: nil) } }
+        }
+    }
+    private func wake() {
+        guard pm?.state == .poweredOn else { fail("Turn on Bluetooth on your Mac"); return }
+        live?.phase = .looking; hold(true); wakeTimer?.invalidate()
+        wakeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: false) { [weak self] _ in guard let self else { return }; stopWaking(); hold(false); missed = true; fail("Your phone did not answer. Unlock it, keep it close, then try again.") }
+        advertise()
+    }
+    private func stopWaking() { let was = waking; wakeTimer?.invalidate(); wakeTimer = nil; if was { advertise() } }
+    func retry() { if queue.isEmpty { live = nil } else { if let j = queue.first { show(true, j) }; wake() } }
+    func cancel() {
+        if live?.toPhone == true, !queue.isEmpty { queue.removeFirst() }
+        stopWaking(); if central != nil { tell(["ev": "cancel"]); halt() } else { hold(false) }
+        live = nil
+    }
+    func dismiss() { if live?.phase == .failed, live?.toPhone == true, !queue.isEmpty { queue.removeFirst() }; live = nil }
+    func forgetQueue() { queue = []; live = nil }
+
+    // MARK: Notifications
+
+    private func notify(_ t: String, _ b: String, _ info: [String: String]) {
+        let c = UNUserNotificationCenter.current()
+        c.requestAuthorization(options: [.alert, .sound]) { ok, _ in guard ok else { return }
+            let n = UNMutableNotificationContent(); n.title = t; n.body = b; n.userInfo = info; c.add(UNNotificationRequest(identifier: UUID().uuidString, content: n, trigger: nil)) }
+    }
+    func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
+    func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        let i = r.notification.request.content.userInfo
+        await MainActor.run {
+            if let l = i["link"] as? String, let u = URL(string: l) { NSWorkspace.shared.open(u) }
+            else if let p = i["path"] as? String, !p.isEmpty { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+        }
+    }
+}
+extension Notification.Name { static let showPanel = Notification.Name("flash.panel"), showSetup = Notification.Name("flash.setup"), showSettings = Notification.Name("flash.settings") }

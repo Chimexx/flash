@@ -1,0 +1,30 @@
+name: Mac
+on:
+  push: { paths: ["mac/**", ".github/workflows/mac.yml"] }
+  workflow_dispatch:
+permissions: { contents: write }
+jobs:
+  build:
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: mac } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: No SwiftUI macros (Command Line Tools cannot expand them)
+        run: "! grep -rnE '@State[[:space:]]|@Observable[[:space:]]|#Preview' Sources"
+      - run: swift run FlashChecks ../protocol/vectors.json
+      - name: Build, install and open
+        run: |
+          ./build.sh run; sleep 8
+          pgrep -x Flash && echo "STILL RUNNING" || { cat ~/Library/Logs/DiagnosticReports/Flash* | head -60; exit 1; }
+          codesign -d -r- /Applications/Flash.app 2>&1 | grep designated
+          echo "SHARE MENU: $(pluginkit -m -v -i app.flash.mac.share)"
+          echo "SERVICES: $(/System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -c 'Send with Flash')"
+          screencapture -x /tmp/screen.png || true
+      - name: Pictures of every screen
+        run: mkdir -p /tmp/shots && /Applications/Flash.app/Contents/MacOS/Flash --shots /tmp/shots; cp /tmp/screen.png /tmp/shots/ || true; ls /tmp/shots
+      - name: Publish pictures
+        run: |
+          cd /tmp/shots && git init -q && git checkout -q -b shots-${{ matrix.os }}
+          git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm "Screens ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" shots-${{ matrix.os }}

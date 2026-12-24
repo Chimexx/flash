@@ -1,0 +1,277 @@
+import AppKit
+import FlashCore
+import ServiceManagement
+import SwiftUI
+import UniformTypeIdentifiers
+
+let blue = Color(red: 31 / 255, green: 94 / 255, blue: 1)
+
+struct Bolt: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path(); let k = r.width / 48
+        for (i, q) in [(27, 4), (10, 27), (22, 27), (19, 44), (38, 19), (25, 19)].enumerated() { let c = CGPoint(x: r.minX + Double(q.0) * k, y: r.minY + Double(q.1) * k); if i == 0 { p.move(to: c) } else { p.addLine(to: c) } }
+        p.closeSubpath(); return p
+    }
+}
+struct PhoneShape: View { var w: CGFloat; var body: some View { let k = w / 26
+    ZStack { RoundedRectangle(cornerRadius: 6 * k).stroke(lineWidth: 2.6 * k).frame(width: 22 * k, height: 40 * k); Capsule().frame(width: 6.6 * k, height: 2.6 * k).offset(y: 14.5 * k) }.frame(width: w, height: 44 * k).accessibilityHidden(true) } }
+struct LaptopShape: View { var w: CGFloat; var body: some View { let k = w / 54
+    ZStack(alignment: .top) { RoundedRectangle(cornerRadius: 4 * k).stroke(lineWidth: 2.6 * k).frame(width: 38 * k, height: 27 * k).offset(y: 3 * k); Capsule().frame(width: 52 * k, height: 2.6 * k).offset(y: 35 * k) }.frame(width: w, height: 40 * k, alignment: .top).accessibilityHidden(true) } }
+
+struct Pill: ButtonStyle {
+    var hot = false, height: CGFloat = 30
+    @Environment(\.isEnabled) private var on
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 15).frame(height: height)
+            .foregroundStyle(hot && on ? Color.white : Color.primary.opacity(on ? 1 : 0.5)).background(hot && on ? AnyShapeStyle(blue) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
+            .scaleEffect(c.isPressed ? 0.96 : 1).animation(.easeOut(duration: 0.12), value: c.isPressed).contentShape(Capsule())
+    }
+}
+struct Glass: ViewModifier {
+    var r: CGFloat
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(macOS 26, *) { content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: r, style: .continuous)) } else { old(content) }
+        #else
+        old(content)
+        #endif
+    }
+    private func old(_ c: Content) -> some View {
+        c.background(Blur()).clipShape(RoundedRectangle(cornerRadius: r, style: .continuous)).overlay(RoundedRectangle(cornerRadius: r, style: .continuous).strokeBorder(Color.primary.opacity(0.12)))
+    }
+}
+private struct Blur: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView { let v = NSVisualEffectView(); v.material = .popover; v.blendingMode = .behindWindow; v.state = .active; return v }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+func tint(_ e: String) -> Color {
+    switch e {
+    case "PDF": return Color(red: 0.72, green: 0.20, blue: 0.16)
+    case "XLSX", "XLS", "CSV": return Color(red: 0.11, green: 0.48, blue: 0.27)
+    case "DOCX", "DOC", "KEY", "PPTX", "LINK": return Color(red: 0.12, green: 0.39, blue: 0.71)
+    case "M4A", "MP3", "WAV": return Color(red: 0.42, green: 0.31, blue: 0.70)
+    case "ZIP", "RAR", "APK": return Color(red: 0.48, green: 0.35, blue: 0.12)
+    default: return Color(red: 0.33, green: 0.33, blue: 0.35)
+    }
+}
+struct Tile: View {
+    var path: String?, ext: String
+    @Local private var pic: NSImage?
+    var body: some View {
+        ZStack {
+            if let p = pic { Image(nsImage: p).resizable().aspectRatio(contentMode: .fill) } else { tint(ext); Text(ext).font(.system(size: 9, weight: .bold)).foregroundStyle(.white) }
+        }
+        .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .task(id: path) { if let p = path { pic = await Thumbs.make(p) } }
+    }
+}
+
+struct PanelView: View {
+    @ObservedObject var e: Engine
+    @ObservedObject var s: Store
+    @Local private var over = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                PhoneShape(w: 18)
+                VStack(alignment: .leading, spacing: 0) { Text(s.phone?.name ?? "No phone yet").font(.system(size: 15, weight: .bold)).lineLimit(1); Text(status).foregroundStyle(.secondary) }
+                Spacer()
+                Button { NotificationCenter.default.post(name: .showSettings, object: nil) } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 32).background(Color.primary.opacity(0.08), in: Circle()).contentShape(Circle()) }.buttonStyle(.plain).accessibilityLabel("Settings")
+            }
+            Group { if s.phone == nil { pairFirst } else if let l = e.live { card(l) } else { drop } }.frame(height: 118)
+            if !s.past.isEmpty {
+                VStack(alignment: .leading, spacing: 2) { Text("Recent").fontWeight(.semibold).foregroundStyle(.secondary).padding(.bottom, 4); ForEach(s.past.prefix(5)) { row($0) } }
+            }
+        }
+        .font(.system(size: 13)).padding(16).frame(width: 340).modifier(Glass(r: 22))
+        .animation(.easeOut(duration: 0.2), value: s.past.count)
+    }
+    private var status: String {
+        if s.phone == nil { return "Set up to start" }
+        if e.bluetooth == .poweredOff { return "Bluetooth is off" }
+        if e.bluetooth == .unauthorized { return "Allow Bluetooth in System Settings" }
+        if e.missed { return "Not found nearby" }
+        if let t = e.lastSeen { return Date().timeIntervalSince(t) < 180 ? "Nearby" : "Last seen \(ago(t))" }
+        return "Ready"
+    }
+    private var pairFirst: some View { Button("Set up Flash") { NotificationCenter.default.post(name: .showSetup, object: nil) }.buttonStyle(Pill(hot: true, height: 34)).frame(maxWidth: .infinity, maxHeight: .infinity) }
+    private var drop: some View {
+        Button(action: choose) {
+            VStack(spacing: 4) { Text(over ? "Let go to send" : "Drop files here").font(.system(size: 15, weight: .semibold)); Text("or click to choose").foregroundStyle(.secondary) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(over ? blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 16)).overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(over ? blue : Color.primary.opacity(0.3), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .onDrop(of: [.fileURL, .url, .plainText], isTargeted: Binding(get: { over }, set: { over = $0 })) { p in take(p); return true }
+    }
+    private func choose() {
+        let o = NSOpenPanel(); o.allowsMultipleSelection = true; o.canChooseDirectories = true; o.prompt = "Send"
+        NSApp.activate(ignoringOtherApps: true); if o.runModal() == .OK { e.send(urls: o.urls) }
+    }
+    private func take(_ ps: [NSItemProvider]) {
+        let g = DispatchGroup(), lock = NSLock(); var urls: [URL] = [], text: String?
+        for p in ps { g.enter(); _ = p.loadObject(ofClass: URL.self) { u, _ in
+            if let u { lock.lock(); if u.isFileURL { urls.append(u) } else { text = u.absoluteString }; lock.unlock(); g.leave() }
+            else { _ = p.loadObject(ofClass: String.self) { t, _ in lock.lock(); text = t; lock.unlock(); g.leave() } } } }
+        g.notify(queue: .main) { if !urls.isEmpty { e.send(urls: urls) } else if let t = text, !t.isEmpty { e.send(Job(text: t)) } }
+    }
+
+    private func card(_ l: Live) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                if l.toPhone { LaptopShape(w: 38) } else { PhoneShape(w: 18) }
+                if l.phase == .failed || l.phase == .askReceive || l.phase == .askWifi { Line().stroke(Color.secondary, style: StrokeStyle(lineWidth: 3, dash: [5, 6])).frame(height: 3) } else { travel(l) }
+                if l.toPhone { PhoneShape(w: 18) } else { LaptopShape(w: 38) }
+            }.frame(height: 46)
+            Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) { Text(head(l)).fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Text(sub(l)).foregroundStyle(.secondary).monospacedDigit().lineLimit(2).fixedSize(horizontal: false, vertical: true) }
+                Spacer(minLength: 0)
+                switch l.phase {
+                case .done: Button("Done") { e.dismiss() }.buttonStyle(Pill(hot: true, height: 28))
+                case .failed: Button("Cancel") { e.dismiss() }.buttonStyle(Pill(height: 28)); if l.toPhone { Button("Try again") { e.retry() }.buttonStyle(Pill(hot: true, height: 28)) }
+                case .askReceive, .askWifi: Button("No") { e.reply(false) }.buttonStyle(Pill(height: 28)); Button(l.phase == .askWifi ? "Continue" : "Receive") { e.reply(true) }.buttonStyle(Pill(hot: true, height: 28))
+                default: Button("Cancel") { e.cancel() }.buttonStyle(Pill(height: 28))
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12).background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+    }
+    private struct Line: Shape { func path(in r: CGRect) -> Path { Path { $0.move(to: CGPoint(x: 0, y: r.midY)); $0.addLine(to: CGPoint(x: r.maxX, y: r.midY)) } } }
+    private func travel(_ l: Live) -> some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.12)).frame(height: 4); Capsule().fill(blue).frame(width: g.size.width * l.part, height: 4)
+                Group { if let i = l.icon { Image(nsImage: i).resizable().frame(width: 42, height: 42) } else { tint(l.ext).frame(width: 34, height: 40).overlay(Text(l.ext).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)).clipShape(RoundedRectangle(cornerRadius: 6)) } }
+                    .overlay(alignment: .bottomTrailing) { if l.phase == .done { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, blue).font(.system(size: 18)).offset(x: 5, y: 3) } }
+                    .shadow(color: .black.opacity(0.25), radius: 4, y: 2).offset(x: (g.size.width - 42) * l.part)
+            }.frame(maxHeight: .infinity).animation(.linear(duration: 0.12), value: l.part)
+        }
+    }
+    private func head(_ l: Live) -> String { switch l.phase { case .done: return l.toPhone ? "On your phone" : l.title; case .askReceive: return "Receive \(l.title)?"; case .askWifi: return "Pause your Wi-Fi?"; default: return l.title } }
+    private func sub(_ l: Live) -> String {
+        switch l.phase {
+        case .looking: return "Looking for your phone"
+        case .connecting: return l.viaPhone ? "Wi-Fi pauses for a few seconds" : "Connecting"
+        case .moving: return "\(size(l.sent)) of \(size(l.total))" + (l.left.map { $0 >= 90 ? ", \(($0 + 30) / 60) min left" : ", \($0) s left" } ?? "")
+        case .done, .failed: return l.note
+        case .askReceive: return "\(size(l.total)) from \(s.phone?.name ?? "your phone")"
+        case .askWifi: return "A call or VPN is active"
+        }
+    }
+    private func row(_ p: Past) -> some View {
+        let there = p.path.map { FileManager.default.fileExists(atPath: $0) } ?? false
+        return HStack(spacing: 11) {
+            Tile(path: there ? p.path : nil, ext: p.ext)
+            VStack(alignment: .leading, spacing: 0) { Text(p.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Text((p.toPhone ? "To phone, " : "From phone, ") + ago(p.time)).foregroundStyle(.secondary) }
+            Spacer(minLength: 0); Image(systemName: p.toPhone ? "arrow.up" : "arrow.down").foregroundStyle(.secondary).accessibilityLabel(p.toPhone ? "Sent" : "Received")
+        }
+        .padding(.vertical, 6).padding(.horizontal, 2).contentShape(Rectangle())
+        .onTapGesture { if there, let x = p.path { NSWorkspace.shared.open(URL(fileURLWithPath: x)) } else if let l = p.link, let u = URL(string: l) { NSWorkspace.shared.open(u) } }
+        .onDrag { there ? NSItemProvider(object: URL(fileURLWithPath: p.path!) as NSURL) : NSItemProvider(object: (p.link ?? p.title) as NSString) }
+        .contextMenu {
+            if there { Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: p.path!)) }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path!)]) } }
+            if let l = p.link { Button("Copy link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(l, forType: .string) } }
+        }
+    }
+}
+
+struct SetupView: View {
+    @ObservedObject var e: Engine
+    @ObservedObject var w: Wifi
+    @ObservedObject var login = Login.shared
+    @Local private var ready = false
+    var close: () -> Void
+    var body: some View {
+        Group {
+            switch e.pairing {
+            case .digits(let c, let n): digits(c, n, false)
+            case .waiting(let c, let n): digits(c, n, true)
+            case .done: finished
+            default: if ready { waiting } else { rows }
+            }
+        }
+        .font(.system(size: 13)).frame(width: 560, height: 540).onAppear { e.setupOpen = true; if e.bluetooth != .unknown { e.bluetoothOn() } }
+    }
+    private var btOK: Bool { e.bluetooth == .poweredOn }
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 20) {
+                RoundedRectangle(cornerRadius: 20, style: .continuous).fill(blue).frame(width: 84, height: 84).overlay(Bolt().fill(.white).frame(width: 56, height: 56))
+                VStack(alignment: .leading, spacing: 2) { Text("Set up Flash").font(.system(size: 26, weight: .bold)); Text("You only do this once.").font(.system(size: 15)).foregroundStyle(.secondary) }
+            }.padding(.top, 34).padding(.bottom, 26)
+            VStack(spacing: 0) {
+                item("Bluetooth", e.bluetooth == .poweredOff ? "Turn on Bluetooth to continue" : "Finds your phone nearby", btOK, e.bluetooth == .unauthorized ? "Open Settings" : "Allow") { if e.bluetooth == .unauthorized { open("Privacy_Bluetooth") } else { e.bluetoothOn() } }
+                Divider()
+                item("Location", "macOS needs this to join your phone directly. Flash never reads your location.", w.allowed, w.refused ? "Open Settings" : "Allow") { if w.refused { open("Privacy_LocationServices") } else { w.askLocation() } }
+                Divider()
+                item("Open at login", login.problem ?? "Optional, so Flash is always ready.", login.on, "Turn on") { login.set(true) }
+            }.padding(.horizontal, 16).padding(.vertical, 4).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Spacer()
+            HStack { Text(btOK && w.allowed ? "Next, open Flash on your phone." : btOK ? "Allow Location to continue." : "Allow Bluetooth to continue.").foregroundStyle(.secondary); Spacer(); Button("Continue") { ready = true }.buttonStyle(Pill(hot: true)).disabled(!(btOK && w.allowed)) }
+        }.padding(.horizontal, 60).padding(.bottom, 24)
+    }
+    private func open(_ p: String) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(p)")!) }
+    private func item(_ n: String, _ why: String, _ ok: Bool, _ b: String, _ f: @escaping () -> Void) -> some View {
+        HStack(spacing: 18) {
+            VStack(alignment: .leading, spacing: 1) { Text(n).font(.system(size: 14, weight: .semibold)); Text(why).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            Spacer(minLength: 0)
+            if ok { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 28, height: 28).background(blue, in: Circle()).accessibilityLabel("Done") } else { Button(b, action: f).buttonStyle(Pill()) }
+        }.frame(minHeight: 70)
+    }
+    private var waiting: some View {
+        VStack(spacing: 26) {
+            HStack(spacing: 14) { LaptopShape(w: 110); Capsule().fill(blue).frame(width: 60, height: 5); PhoneShape(w: 58) }
+            VStack(spacing: 4) { Text("Open Flash on your phone").font(.system(size: 26, weight: .bold)); Text({ if case .failed(let m) = e.pairing { return m }; return "Follow the steps there. This window will show a number to compare." }()).font(.system(size: 15)).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+            Button("Back") { ready = false }.buttonStyle(Pill())
+        }.padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    private func digits(_ c: String, _ n: String, _ wait: Bool) -> some View {
+        VStack(spacing: 26) {
+            VStack(spacing: 2) { Text("Does your phone show this?").font(.system(size: 26, weight: .bold)); Text("\(n) wants to pair.").font(.system(size: 15)).foregroundStyle(.secondary) }
+            HStack(spacing: 26) { Text(c.prefix(3)); Text(c.suffix(3)) }.font(.system(size: 76, weight: .bold)).monospacedDigit().textSelection(.disabled)
+            HStack(spacing: 10) { Button("They are different") { e.answer(false) }.buttonStyle(Pill()).disabled(wait); Button(wait ? "Now confirm on your phone" : "They match") { e.answer(true) }.buttonStyle(Pill(hot: true)).disabled(wait) }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    private var finished: some View {
+        VStack(spacing: 24) {
+            Image(systemName: "checkmark").font(.system(size: 40, weight: .bold)).foregroundStyle(.white).frame(width: 92, height: 92).background(blue, in: Circle())
+            VStack(spacing: 2) { Text("Your phone is paired").font(.system(size: 26, weight: .bold)); Text("Flash lives in your menu bar. Drop a file on the bolt to send it.").font(.system(size: 15)).foregroundStyle(.secondary) }
+            Button("Done", action: close).buttonStyle(Pill(hot: true)).keyboardShortcut(.defaultAction)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var s: Store
+    @ObservedObject var login = Login.shared
+    @ObservedObject var key = Hotkey.shared
+    @Local private var sure = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            card {
+                row(s.phone?.name ?? "No phone", sure ? "Unpair on the phone too, then set up again." : s.phone.map { "Paired \($0.since.formatted(.dateTime.day().month(.wide)))" } ?? "Set up to start") {
+                    if s.phone == nil { Button("Set up") { NotificationCenter.default.post(name: .showSetup, object: nil) }.buttonStyle(Pill(hot: true)) }
+                    else { Button(sure ? "Unpair now" : "Unpair") { if sure { Engine.shared.forgetQueue(); s.unpair(); sure = false } else { sure = true } }.buttonStyle(Pill(hot: sure)) } }
+            }
+            card {
+                row("Save received files to", s.folder.lastPathComponent) { Button("Change") { let o = NSOpenPanel(); o.canChooseFiles = false; o.canChooseDirectories = true; o.canCreateDirectories = true; o.directoryURL = s.folder; if o.runModal() == .OK, let u = o.url { s.folder = u } }.buttonStyle(Pill()) }; Divider()
+                row("Ask before receiving", nil) { toggle($s.ask) }; Divider()
+                row("Ask before pausing Wi-Fi", "Only when a call or VPN is active") { toggle($s.askWifi) }
+            }
+            card {
+                row("Open at login", login.problem) { toggle(Binding(get: { login.on }, set: { login.set($0) })) }; Divider()
+                row("Shortcut to send the Finder selection", key.recording ? "Press the keys you want, or Esc" : "Needs one extra permission") {
+                    if key.label != nil && !key.recording { Button("Remove") { key.clear() }.buttonStyle(Pill()) }
+                    Button(key.recording ? "Listening" : key.label ?? "Set shortcut") { key.record() }.buttonStyle(Pill(hot: key.recording)) }; Divider()
+                row("Theme", nil) { HStack(spacing: 2) { ForEach(Array(["System", "Light", "Dark"].enumerated()), id: \.offset) { i, n in
+                    Button { s.theme = i } label: { Text(n).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 12).frame(height: 26).foregroundStyle(s.theme == i ? .white : .primary).background(s.theme == i ? blue : .clear, in: Capsule()).contentShape(Capsule()) }.buttonStyle(.plain) } }.padding(2).background(Color.primary.opacity(0.08), in: Capsule()) }
+            }
+            Spacer(minLength: 0)
+            HStack { Text("Flash \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"). Developer: Chimezie").foregroundStyle(.secondary); Spacer(); Button("Quit Flash") { NSApp.terminate(nil) }.buttonStyle(Pill()) }
+        }.font(.system(size: 13)).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20).frame(width: 560, height: 540)
+    }
+    private func toggle(_ b: Binding<Bool>) -> some View { Toggle("", isOn: b).toggleStyle(.switch).tint(blue).labelsHidden() }
+    private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(spacing: 0, content: c).padding(.horizontal, 16).padding(.vertical, 2).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+    private func row<C: View>(_ a: String, _ b: String?, @ViewBuilder _ c: () -> C) -> some View {
+        HStack(spacing: 10) { VStack(alignment: .leading, spacing: 0) { Text(a).fontWeight(.semibold); if let b { Text(b).foregroundStyle(.secondary) } }; Spacer(minLength: 8); c() }.frame(minHeight: 54)
+    }
+}
