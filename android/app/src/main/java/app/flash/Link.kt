@@ -76,6 +76,8 @@ class Link(private val c: Context) {
     /** What the last search saw, for a useful message when nothing is found. */
     var seenDevices = 0; private set
     private val notOurs = HashSet<String>()
+    /** Devices that might be the Mac. They get two tries, not a whole search. */
+    private val guesses = HashSet<String>()
     /** The search itself ran out, as opposed to a device that turned out not to be ours. */
     var missed = false; private set
 
@@ -87,7 +89,7 @@ class Link(private val c: Context) {
         val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: throw Trouble(Trouble.Kind.BLUETOOTH_OFF)
         val found = LinkedBlockingQueue<BluetoothDevice>()
         val all = java.util.concurrent.ConcurrentHashMap<String, Boolean>(); val maybe = java.util.concurrent.ConcurrentHashMap<String, Pair<BluetoothDevice, Int>>()
-        @Volatile var failed = 0
+        val failed = java.util.concurrent.atomic.AtomicInteger()
         val scan = object : ScanCallback() {
             override fun onScanResult(type: Int, r: ScanResult) {
                 all[r.device.address] = true
@@ -95,7 +97,7 @@ class Link(private val c: Context) {
                 if (ids.any { it in HERE || it in CALLING }) found.add(r.device)
                 else if (r.scanRecord?.getManufacturerSpecificData(0x004C)?.firstOrNull() == 1.toByte()) maybe[r.device.address] = r.device to r.rssi
             }
-            override fun onScanFailed(code: Int) { failed = code; android.util.Log.w("Flash", "scan failed $code") }
+            override fun onScanFailed(code: Int) { failed.set(code); android.util.Log.w("Flash", "scan failed $code") }
         }
         // With the screen on everything is looked at; Android only allows filtered searches with it off.
         val on = c.getSystemService(android.os.PowerManager::class.java).isInteractive
@@ -104,11 +106,11 @@ class Link(private val c: Context) {
             for (n in 1..(seconds * 5).toInt()) {
                 if (stopped) throw Cancelled()
                 found.poll(200, TimeUnit.MILLISECONDS)?.let { return it }
-                if (n > 25) maybe.values.filter { it.first.address !in notOurs }.maxByOrNull { it.second }?.let { return it.first }
+                if (n > 25) maybe.values.filter { it.first.address !in notOurs }.maxByOrNull { it.second }?.let { guesses += it.first.address; return it.first }
             }
-            seenDevices = all.size; missed = true
-            throw Trouble(Trouble.Kind.NOT_FOUND, if (failed != 0) "search refused, code $failed" else "${all.size}")
-        } finally { runCatching { scanner.stopScan(scan) } }
+            missed = true
+            throw Trouble(Trouble.Kind.NOT_FOUND, if (failed.get() != 0) "code ${failed.get()}" else "${all.size}")
+        } finally { seenDevices = all.size; runCatching { scanner.stopScan(scan) } }
     }
 
     fun connect(d: BluetoothDevice) {
@@ -133,8 +135,12 @@ class Link(private val c: Context) {
                 val x = e.getDescriptor(CCCD); val on = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
                 if (android.os.Build.VERSION.SDK_INT >= 33) g.writeDescriptor(x, on) else @Suppress("DEPRECATION") { x.value = on; g.writeDescriptor(x) }
                 step("notify", 5)
+                guesses -= d.address
                 return
-            } catch (x: Cancelled) { throw x } catch (x: Exception) { if (d.address in notOurs) { drop(); throw x }; last = x; drop(); Thread.sleep(400L * (n + 1)) }
+            } catch (x: Cancelled) { throw x } catch (x: Exception) {
+                if (d.address in guesses && n == 1) notOurs += d.address
+                if (d.address in notOurs) { drop(); throw Trouble(Trouble.Kind.NOT_FOUND, "$seenDevices") }
+                last = x; drop(); Thread.sleep(400L * (n + 1)) }
         }
         throw last!!
     }

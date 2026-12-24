@@ -147,7 +147,7 @@ class FlashService : Service() {
         val l = Link(this); link = l; check()
         var net: Direct? = null; var joined = false
         try {
-            if (dev != null) l.connect(dev) else { var n = 0; while (true) try { l.connect(l.find(12)); break } catch (e: Trouble) { if (e.kind != Trouble.Kind.NOT_FOUND || l.missed || ++n > 4) throw e } }; check()
+            if (dev != null) l.connect(dev) else { var n = 0; while (true) try { l.connect(l.find(12)); break } catch (e: Trouble) { if (e.kind != Trouble.Kind.NOT_FOUND || l.missed || ++n > 2) throw e } }; check()
             if (job != null) Flash.live.update { it?.copy(phase = Phase.CONNECTING) }
             val keys = l.hello(mac); Flash.nearby.value = System.currentTimeMillis(); if (dev != null) Store.woke()
             val up = job?.let { j -> JSONObject().put("x", j.id).put("title", j.title).put("bytes", j.bytes).put("n", j.ready!!.size).apply { j.text?.let { put("text", it.take(20_000)) } } }
