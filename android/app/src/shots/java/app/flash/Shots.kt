@@ -34,7 +34,7 @@ class Shots {
     @Test fun setup() {
         shot("1-welcome") { Welcome {} }
         shot("2-permissions") { Permissions(listOf(Perm("Nearby devices", "Finds and connects to your Mac", true) {}, Perm("Notifications", "Tells you when files arrive", false) {}, Perm("Run in the background", "Receives while Flash is closed", false) {})) {} }
-        shot("3-pick") { PickMac("MacBook Air", null, {}, {}) }
+        shot("3-pick") { PickMac("MacBook Air", null, null, {}, {}) }
         shot("4-digits") { Digits("482913", false, {}, {}) }
         shot("5-paired") { Paired(null, {}, {}) }
     }

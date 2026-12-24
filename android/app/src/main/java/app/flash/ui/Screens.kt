@@ -52,7 +52,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
     Btn("Continue", m = Modifier.fillMaxWidth(), on = perms.all { it.ok }, f = next)
 }
 
-@Composable fun PickMac(name: String?, problem: String?, retry: () -> Unit, pick: () -> Unit) = Frame {
+@Composable fun PickMac(name: String?, problem: String?, note: String? = null, retry: () -> Unit, pick: () -> Unit) = Frame {
     val p = LocalPal.current
     Title(if (name == null) "Looking for your Mac" else "Pick your Mac", "Keep Flash open on the Mac.")
     Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
@@ -63,7 +63,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
         }
     }
     if (problem != null) { T(problem, 16, m = Modifier.fillMaxWidth(), align = TextAlign.Center); Spacer(Modifier.height(16.dp)); Btn("Try again", m = Modifier.fillMaxWidth(), f = retry) }
-    else T("Not here? Turn on Bluetooth on your Mac.", 16, color = p.soft, m = Modifier.fillMaxWidth(), align = TextAlign.Center)
+    else T(if (name == null) note ?: "Not here? Turn on Bluetooth on your Mac." else "Tap your Mac to pair.", 16, color = p.soft, m = Modifier.fillMaxWidth(), align = TextAlign.Center)
 }
 
 @Composable fun Digits(code: String, waiting: Boolean, yes: () -> Unit, no: () -> Unit) = Frame {

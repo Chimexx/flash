@@ -202,7 +202,7 @@ struct SetupView: View {
             default: if ready { waiting } else { rows }
             }
         }
-        .font(.system(size: 13)).frame(width: 560, height: 540).onAppear { e.setupOpen = true; if e.bluetooth != .unknown { e.bluetoothOn() } }
+        .font(.system(size: 13)).frame(width: 560, height: 540).onAppear { e.setupOpen = true }
     }
     private var btOK: Bool { e.bluetooth == .poweredOn }
     private var rows: some View {
@@ -235,6 +235,7 @@ struct SetupView: View {
         VStack(spacing: 26) {
             HStack(spacing: 14) { LaptopShape(w: 110); Capsule().fill(blue).frame(width: 60, height: 5); PhoneShape(w: 58) }
             VStack(spacing: 4) { Text("Open Flash on your phone").font(.system(size: 26, weight: .bold)); Text(hint).font(.system(size: 15)).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+            HStack(spacing: 8) { Circle().fill(e.visitor || e.visible ? blue : Color.secondary).frame(width: 8, height: 8); Text(e.visitor ? "Your phone is connecting" : e.bluetooth == .poweredOff ? "Bluetooth is off on this Mac" : e.visible ? "This Mac is visible as \(e.name)" : "Bluetooth is starting") }.foregroundStyle(.secondary)
             Button("Back") { ready = false }.buttonStyle(Pill())
         }.padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
     }

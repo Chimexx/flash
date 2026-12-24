@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import CoreBluetooth
 import FlashCore
+import SystemConfiguration
 import UserNotifications
 
 private let SERVICE = CBUUID(string: "F1A50011-5C0E-4B7A-9E55-0F1A5B000002")
@@ -25,6 +26,8 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     @Published var bluetooth = CBManagerState.unknown
     @Published var lastSeen: Date?
     @Published var missed = false
+    @Published var visible = false
+    @Published var visitor = false
     var setupOpen = false
     let wifi = Wifi()
     private let store = Store.shared
@@ -48,17 +51,19 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         UNUserNotificationCenter.current().delegate = self
         listener = try? Listener { [weak self] s in self?.serve(s) }
         work.async { self.wifi.recover() }
-        if store.phone != nil { bluetoothOn() }
+        if store.phone != nil || CBPeripheralManager.authorization == .allowedAlways { bluetoothOn() }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.advertise() }
     }
     /// The first use shows the Bluetooth prompt, so setup calls it when the user asks.
     func bluetoothOn() { if pm == nil { pm = CBPeripheralManager(delegate: self, queue: .main) } }
-    var name: String { Host.current().localizedName ?? "Mac" }
+    /// Read once: looking the name up can be slow, and the phone is waiting for the answer.
+    let name: String = (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
 
     // MARK: Bluetooth
 
+    func peripheralManagerDidStartAdvertising(_ p: CBPeripheralManager, error: Error?) { visible = error == nil; if let error { NSLog("Flash: advertising failed: %@", error.localizedDescription) } }
     func peripheralManagerDidUpdateState(_ p: CBPeripheralManager) {
-        bluetooth = p.state
+        bluetooth = p.state; if p.state != .poweredOn { visible = false }
         guard p.state == .poweredOn else { central = nil; return }
         p.removeAllServices()
         evt = CBMutableCharacteristic(type: EVT, properties: [.notify], value: nil, permissions: [.readable])
@@ -78,8 +83,12 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     func peripheralManagerIsReady(toUpdateSubscribers p: CBPeripheralManager) { flush() }
 
     func peripheralManager(_ p: CBPeripheralManager, central c: CBCentral, didSubscribeTo ch: CBCharacteristic) {
+        begin(c)
+    }
+    /// A new connection from the phone starts from nothing.
+    private func begin(_ c: CBCentral) {
         if central != nil { drop() }
-        central = c; p.setDesiredConnectionLatency(.low, for: c); out = []; join = Joiner(); env = Envelope(); session = nil; up = nil; down = nil
+        visitor = true; central = c; pm?.setDesiredConnectionLatency(.low, for: c); out = []; join = Joiner(); env = Envelope(); session = nil; up = nil; down = nil
         lock.lock(); stopFlag = false; tcp = nil; lock.unlock()
     }
     func peripheralManager(_ p: CBPeripheralManager, central c: CBCentral, didUnsubscribeFrom ch: CBCharacteristic) { if c.identifier == central?.identifier { drop() } }
@@ -87,9 +96,10 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     func peripheralManager(_ p: CBPeripheralManager, didReceiveWrite r: [CBATTRequest]) {
         guard let first = r.first else { return }
         p.respond(to: first, withResult: .success)
-        guard first.central.identifier == central?.identifier else { return }
+        // A phone that reconnects quickly may still count as subscribed, so no new subscription is announced.
+        if first.central.identifier != central?.identifier { begin(first.central) }
         var d = Data(); r.sorted { $0.offset < $1.offset }.forEach { d.append($0.value ?? Data()) }
-        do { if let m = try join.add(d) { try got(env.open(m)) } }
+        do { if let m = try join.add(d) { if env.isSecure, m.first == UInt8(ascii: "P") { begin(first.central) }; try got(env.open(m)) } }
         catch { NSLog("Flash: message refused: %@", "\(error)"); tell(["ev": "no", "kind": "LOST", "why": "\(error)"]) }
     }
 
@@ -99,9 +109,11 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         let op = m.text("op") ?? ""
         if env.isSecure { try gotSecure(op, m); return }
         switch op {
-        case "who": tell(["ev": "who", "name": name, "open": setupOpen && store.phone == nil])
+        case "who": tell(["ev": "who", "name": name, "open": store.phone == nil, "paired": store.phone != nil])
         case "pair":
-            guard setupOpen, store.phone == nil, let c = m.bytes("commit"), c.count == 32 else { tell(["ev": "no", "kind": "NOT_FOUND"]); return }
+            guard store.phone == nil, let c = m.bytes("commit"), c.count == 32 else { tell(["ev": "no", "kind": "NOT_FOUND"]); return }
+            // The number needs a window to show in, even if setup was closed.
+            if !setupOpen { NotificationCenter.default.post(name: .showSetup, object: nil) }
             guard m.number("v") == 1 else { tell(["ev": "no", "kind": "OLD_VERSION"]); return }
             keys = PairKeys(); nM = FlashCrypto.random(16); commit = c; secret = Data(); pairName = String((m.text("name") ?? "Phone").prefix(60)); phoneOK = false; macOK = false
             tell(["ev": "pairkey", "pk": hex(keys.publicKey), "n": hex(nM)])
@@ -246,7 +258,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     /// The connection ended, or the phone said goodbye.
     private func drop() {
         guard central != nil else { return }
-        central = nil; session = nil; env = Envelope(); reply(false)
+        central = nil; visitor = false; session = nil; env = Envelope(); reply(false)
         lock.lock(); tcp = nil; let s = socket; socket = nil; lock.unlock()
         if live?.phase != .done { s?.stop() }
         if case .waiting = pairing { pairing = .failed("The connection dropped. Try again on your phone.") } else if case .digits = pairing { pairing = .none }

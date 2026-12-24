@@ -71,7 +71,8 @@ class Link(private val c: Context) {
     fun find(seconds: Long): BluetoothDevice {
         val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: throw Trouble(Trouble.Kind.BLUETOOTH_OFF)
         val found = LinkedBlockingQueue<BluetoothDevice>()
-        val scan = object : ScanCallback() { override fun onScanResult(type: Int, r: ScanResult) { found.add(r.device) } }
+        val scan = object : ScanCallback() { override fun onScanResult(type: Int, r: ScanResult) { found.add(r.device) }
+            override fun onScanFailed(code: Int) { android.util.Log.w("Flash", "scan failed $code") } }
         scanner.startScan(filters(SERVICE, WAKE), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
         try {
             repeat((seconds * 5).toInt()) { if (stopped) throw Cancelled(); found.poll(200, TimeUnit.MILLISECONDS)?.let { d -> return d } }
@@ -92,7 +93,9 @@ class Link(private val c: Context) {
                 g.discoverServices(); step("services", 10)
                 val s = g.getService(SERVICE) ?: run {
                     // The phone may hold an old copy of the Mac's service list.
-                    runCatching { g.javaClass.getMethod("refresh").invoke(g) }; throw Trouble(Trouble.Kind.LOST, "Flash service missing")
+                    runCatching { g.javaClass.getMethod("refresh").invoke(g) }; Thread.sleep(600)
+                    g.discoverServices(); step("services", 10)
+                    g.getService(SERVICE) ?: throw Trouble(Trouble.Kind.LOST, "Flash is not running on that Mac")
                 }
                 ctrl = s.getCharacteristic(CTRL); val e = s.getCharacteristic(EVT)
                 g.setCharacteristicNotification(e, true)
@@ -156,15 +159,22 @@ class Pairing(private val c: Context) {
     lateinit var name: String; private set
     private lateinit var secret: ByteArray
 
-    fun find(): String {
-        val end = System.currentTimeMillis() + 60_000
+    /** Keeps trying for a minute. Android quietly ignores apps that scan too often, so a Mac that was seen once is reused. */
+    fun find(seen: (String) -> Unit): String {
+        val end = System.currentTimeMillis() + 60_000; var mac: BluetoothDevice? = null; var bad = 0
         while (true) try {
-            link.connect(link.find(20)); link.send(JSONObject().put("op", "who"))
-            val w = link.await(6, "who"); name = w.getString("name")
-            if (!w.optBoolean("open")) throw Trouble(Trouble.Kind.NOT_FOUND, "setup is not open on the Mac")
+            val d = mac ?: link.find(25).also { mac = it; seen("Mac found. Connecting") }
+            link.connect(d); link.send(JSONObject().put("op", "who"))
+            val w = link.await(10, "who"); name = w.getString("name")
+            if (w.optBoolean("paired")) throw Trouble(Trouble.Kind.DECLINED, name)
+            if (!w.optBoolean("open")) throw Trouble(Trouble.Kind.OLD_VERSION, name)
             return name
-        } catch (e: Cancelled) { throw e } catch (e: Trouble) {
-            link.close(); if (e.kind == Trouble.Kind.BLUETOOTH_OFF || System.currentTimeMillis() > end) throw e; Thread.sleep(1200)
+        } catch (e: Cancelled) { throw e } catch (e: Exception) {
+            android.util.Log.w("Flash", "pairing: ${e.message}", e); link.close()
+            val k = (e as? Trouble)?.kind
+            if (k in listOf(Trouble.Kind.BLUETOOTH_OFF, Trouble.Kind.DECLINED, Trouble.Kind.OLD_VERSION) || System.currentTimeMillis() > end) throw e
+            if (mac != null && ++bad % 3 == 0) mac = null
+            Thread.sleep(2000)
         }
     }
     fun digits(): String {

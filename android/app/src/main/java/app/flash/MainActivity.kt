@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private var checks by mutableIntStateOf(0)
     private var macName by mutableStateOf<String?>(null)
     private var problem by mutableStateOf<String?>(null)
+    private var note by mutableStateOf<String?>(null)
     private var code by mutableStateOf("")
     private var waiting by mutableStateOf(false)
     private var pairing: Pairing? = null
@@ -61,7 +62,7 @@ class MainActivity : ComponentActivity() {
                     when (at) {
                         0 -> Welcome { step = if (perms().all { it.ok }) 2.also { look() } else 1 }
                         1 -> { checks; Permissions(perms()) { step = 2; look() } }
-                        2 -> PickMac(macName, problem, ::look, ::begin)
+                        2 -> PickMac(macName, problem, note, ::look, ::begin)
                         3 -> Digits(code, waiting, ::agree) { pairing?.let { p -> thread { p.reject() } }; step = 2; look() }
                         4 -> Paired(live, { Flash.retry(this@MainActivity) }) { if (live?.phase != Phase.MOVING) { if (live?.phase == Phase.FAILED) Flash.cancel(this@MainActivity); Flash.live.value = null }; step = 0 }
                         11 -> {
@@ -87,9 +88,15 @@ class MainActivity : ComponentActivity() {
 
     // ---- pairing ----
     private fun stopPairing() { pairing?.close(); pairing = null; waiting = false }
-    private fun work(f: (Pairing) -> Unit) { val p = pairing ?: return; thread { try { f(p) } catch (e: Cancelled) { } catch (e: Exception) { runOnUiThread { if (pairing === p) { stopPairing(); macName = null; step = 2
-        problem = when ((e as? Trouble)?.kind) { Trouble.Kind.BLUETOOTH_OFF -> "Bluetooth is off on your phone."; Trouble.Kind.NOT_FOUND -> "Your Mac was not found. Open Flash on it and press Continue."; Trouble.Kind.NOT_PAIRED, Trouble.Kind.DECLINED -> "The numbers did not match. Try again."; else -> "The connection dropped. Keep both devices close." } } } } } }
-    private fun look() { stopPairing(); macName = null; problem = null; pairing = Pairing(this); work { p -> val n = p.find(); runOnUiThread { if (pairing === p) macName = n } } }
+    private fun work(f: (Pairing) -> Unit) { val p = pairing ?: return; thread { try { f(p) } catch (e: Cancelled) { } catch (e: Exception) { runOnUiThread { if (pairing === p) { val step = step; stopPairing(); macName = null; this@MainActivity.step = 2
+        problem = when ((e as? Trouble)?.kind) {
+            Trouble.Kind.BLUETOOTH_OFF -> "Bluetooth is off on your phone."
+            Trouble.Kind.NOT_FOUND -> "No Mac with Flash is visible over Bluetooth. On the Mac, check that Flash is open and Bluetooth is on and allowed."
+            Trouble.Kind.OLD_VERSION -> "${e.message} was found, but setup is not open there. Click the bolt in its menu bar, then Set up Flash."
+            Trouble.Kind.DECLINED -> if (step == 3 || code.isNotEmpty()) "The numbers did not match. Try again." else "${e.message} is already paired. On the Mac, click the bolt, open settings and choose Unpair."
+            Trouble.Kind.NOT_PAIRED -> "The numbers did not match. Try again."
+            else -> "Your Mac was found, but the connection failed. (${e.message})" } } } } } }
+    private fun look() { stopPairing(); macName = null; problem = null; note = null; code = ""; pairing = Pairing(this); work { p -> val n = p.find { t -> runOnUiThread { if (pairing === p) note = t } }; runOnUiThread { if (pairing === p) macName = n } } }
     private fun begin() = work { p -> val d = p.digits(); runOnUiThread { if (pairing === p) { code = d; waiting = false; step = 3 } } }
     private fun agree() { waiting = true; work { p -> p.confirm(); runOnUiThread { pairing = null; waiting = false; step = 4; Flash.send(this, Job(test = true)) } } }
 
