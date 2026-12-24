@@ -1,0 +1,27 @@
+name: Proof Mac
+on:
+  push: { paths: ["proof/mac/**", ".github/workflows/proof-mac.yml"] }
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-26
+    defaults: { run: { working-directory: proof/mac } }
+    steps:
+      - uses: actions/checkout@v4
+      - name: No SwiftUI macros (Command Line Tools cannot expand them)
+        run: "! grep -rnE '@State[[:space:]]|@Observable[[:space:]]|#Preview' Sources"
+      - name: Build and sign twice
+        run: |
+          ./build.sh; codesign -d -r- "build/Flash proof.app" 2>&1 | tee /tmp/a
+          echo "// change" >> Sources/FlashProof/App.swift
+          ./build.sh; codesign -d -r- "build/Flash proof.app" 2>&1 | tee /tmp/b
+          diff /tmp/a /tmp/b && echo "SAME IDENTITY AFTER REBUILD"
+      - name: Launch
+        run: |
+          open "build/Flash proof.app"; sleep 8
+          pgrep -x FlashProof && echo "STILL RUNNING" || { ls ~/Library/Logs/DiagnosticReports; exit 1; }
+          lsof -nP -a -c FlashProof -iTCP -sTCP:LISTEN || true
+          screencapture -x /tmp/s.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mac-shot, path: /tmp/s.png, if-no-files-found: ignore }

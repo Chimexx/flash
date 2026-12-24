@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>app.flash.proof.mac</string>
+  <key>CFBundleName</key><string>Flash proof</string>
+  <key>CFBundleDisplayName</key><string>Flash proof</string>
+  <key>CFBundleExecutable</key><string>FlashProof</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.0.1</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>Flash uses Bluetooth to find your phone.</string>
+  <key>NSLocationUsageDescription</key><string>macOS needs this before an app can join your phone's private network. Flash never reads your location.</string>
+  <key>NSLocationWhenInUseUsageDescription</key><string>macOS needs this before an app can join your phone's private network. Flash never reads your location.</string>
+</dict></plist>
