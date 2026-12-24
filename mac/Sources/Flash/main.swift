@@ -106,11 +106,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let t: [Past] = [Past(title: "IMG_2041.jpg", toPhone: false, time: Date().addingTimeInterval(-120), ext: "JPG", path: nil, link: nil), Past(title: "Voice note.m4a", toPhone: false, time: Date().addingTimeInterval(-3700), ext: "M4A", path: nil, link: nil), Past(title: "Trip plan.pdf", toPhone: true, time: Date().addingTimeInterval(-90_000), ext: "PDF", path: nil, link: nil)]
         s.demo(t)
         func snap<V: View>(_ v: V, _ n: String, _ dark: Bool) {
-            let h = NSHostingView(rootView: v.background(Color(nsColor: .windowBackgroundColor))); let z = h.fittingSize
-            let w = NSWindow(contentRect: NSRect(origin: .zero, size: z), styleMask: .borderless, backing: .buffered, defer: false); w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = h
+            let glass = v is PanelView; let h = NSHostingView(rootView: v); let z = h.fittingSize
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: z), styleMask: .borderless, backing: .buffered, defer: false); w.appearance = NSAppearance(named: dark ? .darkAqua : .aqua); w.contentView = h; if glass { w.isOpaque = false; w.backgroundColor = .clear }; w.level = .floating; w.center()
             w.orderFrontRegardless(); RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-            guard let r = h.bitmapImageRepForCachingDisplay(in: h.bounds) else { return }; h.cacheDisplay(in: h.bounds, to: r)
-            try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(n)-\(dark ? "dark" : "light").png")); w.orderOut(nil)
+            let f = w.frame, top = (NSScreen.screens.first?.frame.maxY ?? 0) - f.maxY
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            p.arguments = ["-x", "-R\(Int(f.minX) - 12),\(Int(top) - 12),\(Int(f.width) + 24),\(Int(f.height) + 24)", "\(dir)/\(n)-\(dark ? "dark" : "light").png"]
+            try? p.run(); p.waitUntilExit(); w.orderOut(nil)
         }
         for d in [false, true] {
             e.live = nil; snap(PanelView(e: e, s: s), "panel", d)

@@ -34,7 +34,7 @@ struct Glass: ViewModifier {
     var r: CGFloat
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
-        if #available(macOS 26, *) { content.glassEffect(.regular, in: RoundedRectangle(cornerRadius: r, style: .continuous)) } else { old(content) }
+        if #available(macOS 26, *) { content.background { Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: r, style: .continuous)) } } else { old(content) }
         #else
         old(content)
         #endif
