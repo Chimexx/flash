@@ -4,7 +4,8 @@ on:
 permissions: { contents: read }
 jobs:
   build:
-    runs-on: macos-26
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15] } }
+    runs-on: ${{ matrix.os }}
     defaults: { run: { working-directory: proof/mac } }
     steps:
       - uses: actions/checkout@v4
@@ -24,4 +25,4 @@ jobs:
           screencapture -x /tmp/s.png || true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: mac-shot, path: /tmp/s.png, if-no-files-found: ignore }
+        with: { name: "mac-shot-${{ matrix.os }}", path: /tmp/s.png, if-no-files-found: ignore }
