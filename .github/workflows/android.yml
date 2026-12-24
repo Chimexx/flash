@@ -24,6 +24,10 @@ jobs:
           else echo "No FLASH_SIGNING secret yet: building without publishing"; fi
       - name: Test and build
         run: gradle testReleaseUnitTest assembleRelease --no-daemon
+      - name: Keep the unsigned build when there is no signing secret
+        if: env.SIGNED != '1'
+        uses: actions/upload-artifact@v4
+        with: { name: unsigned, path: android/app/build/outputs/apk/release/app-release-unsigned.apk }
       - name: Publish Flash.apk
         if: env.SIGNED == '1'
         env: { GH_TOKEN: "${{ github.token }}" }

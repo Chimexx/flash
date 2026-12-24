@@ -1,6 +1,6 @@
 name: Shared core checks
 on:
-  push: { paths: ["mac/Sources/FlashCore/**", "mac/Sources/FlashChecks/**", "mac/Package.swift", "protocol/**", ".github/workflows/core.yml"] }
+  push: { paths: ["mac/Sources/FlashCore/**", "mac/Sources/FlashChecks/**", "mac/Package.swift", "android/app/src/main/java/app/flash/core/**", "protocol/**", ".github/workflows/core.yml"] }
 permissions: { contents: read }
 jobs:
   swift:
@@ -9,3 +9,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: cd mac && swift run FlashChecks ../protocol/vectors.json
+  interop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: export JAVA_HOME="$JAVA_HOME_17_X64"; export PATH="$JAVA_HOME/bin:$PATH"; which swift kotlinc java; ./protocol/interop.sh

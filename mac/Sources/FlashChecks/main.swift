@@ -5,6 +5,24 @@ import Glibc
 #endif
 
 // Plain checks, because the Command Line Tools have no XCTest. Run: swift run FlashChecks ../protocol/vectors.json
+// Talks to the Android code: receives its files, then sends two back. Used by protocol/interop.sh
+if CommandLine.arguments.contains("--serve") {
+    let sem = DispatchSemaphore(value: 0); var code: Int32 = 1
+    let l = try Listener { s in
+        let r = Records(s, out: Data(repeating: 4, count: 32), in: Data(repeating: 3, count: 32)), m = Mem()
+        do {
+            try Transfer.receive(r, into: m) { _, _ in }
+            for (n, d) in m.done.sorted(by: { $0.key < $1.key }) { print("GOT \(n) \(d.count) \(hex(FlashCrypto.hash(d)))") }
+            let back = [file("Résumé.pdf", 700_001), file("Trip/😀 notes.txt", 12)]
+            try Transfer.send(r, id: "b", files: back.map(\.1)) { _, _ in }
+            for (d, o) in back { print("SENT \(o.path) \(d.count) \(hex(FlashCrypto.hash(d)))") }
+            code = 0
+        } catch { print("FAIL \(error)") }
+        sem.signal()
+    }
+    print("PORT \(l.port)"); fflush(stdout); sem.wait(); fflush(stdout); exit(code)
+}
+
 var bad = 0
 func check(_ name: String, _ f: () throws -> Void) { do { try f(); print("PASS \(name)") } catch { bad += 1; print("FAIL \(name): \(error)") } }
 func eq<T: Equatable>(_ a: T, _ b: T, _ w: String = "") throws { if a != b { throw Problem("\(w) expected \(a), got \(b)") } }

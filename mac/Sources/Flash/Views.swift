@@ -22,7 +22,7 @@ struct Pill: ButtonStyle {
     var hot = false, height: CGFloat = 30
     @Environment(\.isEnabled) private var on
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.font(.system(size: 13, weight: .semibold)).padding(.horizontal, 15).frame(height: height)
+        c.label.font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize().padding(.horizontal, 15).frame(height: height)
             .foregroundStyle(hot && on ? Color.white : Color.primary.opacity(on ? 1 : 0.5)).background(hot && on ? AnyShapeStyle(blue) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
             .scaleEffect(c.isPressed ? 0.96 : 1).animation(.easeOut(duration: 0.12), value: c.isPressed).contentShape(Capsule())
     }
@@ -114,11 +114,22 @@ struct PanelView: View {
         g.notify(queue: .main) { if !urls.isEmpty { e.send(urls: urls) } else if let t = text, !t.isEmpty { e.send(Job(text: t)) } }
     }
 
-    private func card(_ l: Live) -> some View {
+    @ViewBuilder private func card(_ l: Live) -> some View { if l.phase == .failed { problem(l) } else { journey(l) } }
+    /// Problems need room for words, so the picture makes way.
+    private func problem(_ l: Live) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(l.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+            Text(l.note).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            HStack(spacing: 8) { Spacer(); Button(l.toPhone ? "Cancel" : "Close") { e.dismiss() }.buttonStyle(Pill(height: 28)); if l.toPhone { Button("Try again") { e.retry() }.buttonStyle(Pill(hot: true, height: 28)) } }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+    }
+    private func journey(_ l: Live) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 if l.toPhone { LaptopShape(w: 38) } else { PhoneShape(w: 18) }
-                if l.phase == .failed || l.phase == .askReceive || l.phase == .askWifi { Line().stroke(Color.secondary, style: StrokeStyle(lineWidth: 3, dash: [5, 6])).frame(height: 3) } else { travel(l) }
+                if l.phase == .askReceive || l.phase == .askWifi { Line().stroke(Color.secondary, style: StrokeStyle(lineWidth: 3, dash: [5, 6])).frame(height: 3) } else { travel(l) }
                 if l.toPhone { PhoneShape(w: 18) } else { LaptopShape(w: 38) }
             }.frame(height: 46)
             Spacer(minLength: 0)
@@ -127,7 +138,6 @@ struct PanelView: View {
                 Spacer(minLength: 0)
                 switch l.phase {
                 case .done: Button("Done") { e.dismiss() }.buttonStyle(Pill(hot: true, height: 28))
-                case .failed: Button("Cancel") { e.dismiss() }.buttonStyle(Pill(height: 28)); if l.toPhone { Button("Try again") { e.retry() }.buttonStyle(Pill(hot: true, height: 28)) }
                 case .askReceive, .askWifi: Button("No") { e.reply(false) }.buttonStyle(Pill(height: 28)); Button(l.phase == .askWifi ? "Continue" : "Receive") { e.reply(true) }.buttonStyle(Pill(hot: true, height: 28))
                 default: Button("Cancel") { e.cancel() }.buttonStyle(Pill(height: 28))
                 }
@@ -235,7 +245,7 @@ struct SetupView: View {
     private var finished: some View {
         VStack(spacing: 24) {
             Image(systemName: "checkmark").font(.system(size: 40, weight: .bold)).foregroundStyle(.white).frame(width: 92, height: 92).background(blue, in: Circle())
-            VStack(spacing: 2) { Text("Your phone is paired").font(.system(size: 26, weight: .bold)); Text("Flash lives in your menu bar. Drop a file on the bolt to send it.").font(.system(size: 15)).foregroundStyle(.secondary) }
+            VStack(spacing: 2) { Text("Your phone is paired").font(.system(size: 26, weight: .bold)); Text("Flash lives in your menu bar. Drop a file on the bolt to send it.").font(.system(size: 15)).foregroundStyle(.secondary); Text("If macOS asks about your \(Store.shared.folder.lastPathComponent) folder, choose Allow.").foregroundStyle(.secondary).padding(.top, 8) }
             Button("Done", action: close).buttonStyle(Pill(hot: true)).keyboardShortcut(.defaultAction)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }

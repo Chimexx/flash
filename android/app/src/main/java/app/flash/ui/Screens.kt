@@ -78,7 +78,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
         if (done) Box(Modifier.size(104.dp).clip(CircleShape).background(Blue), Alignment.Center) { Tick(54.dp) } else Journey(live!!)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             T(if (bad) Words.trouble(live!!).first else "Your Mac is paired", 34, 700, height = 1.1f)
-            T(if (bad) Words.trouble(live!!).second else if (done) "A test file just arrived there. From any app, tap Share, then your Mac." else "Sending a test file to check the connection. Your Mac may ask to allow Location.", 17, color = p.soft)
+            T(if (bad) Words.trouble(live!!).second else if (done) "A test file just arrived there. From any app, tap Share, then your Mac." else "Sending a test file to check the connection. If your Mac asks to use its Downloads folder, choose Allow.", 17, color = p.soft)
         }
     }
     if (bad) { Btn("Try the test again", m = Modifier.fillMaxWidth(), f = retry); Spacer(Modifier.height(10.dp)); Btn("Skip", false, m = Modifier.fillMaxWidth(), f = next) }
