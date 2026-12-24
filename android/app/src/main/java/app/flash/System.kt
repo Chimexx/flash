@@ -15,7 +15,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 
-class App : Application() { override fun onCreate() { super.onCreate(); Store.init(this); Notes.init(this); Share.publish(this) } }
+class App : Application() { override fun onCreate() { super.onCreate(); Store.init(this); Notes.init(this); Share.publish(this); Wake.arm(this, soon = true) } }
 
 /** Puts the Mac itself in the share sheet, next to people. */
 object Share {
@@ -37,6 +37,7 @@ object Wake {
     fun arm(c: Context, soon: Boolean = false) {
         val now = SystemClock.elapsedRealtime(); if (soon && armed != 0L && now - armed < 60_000) return; armed = now
         if (Store.mac.value == null) return
+        ListenJob.plan(c)
         val s = runCatching { c.getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner }.getOrNull() ?: return
         val pi = PendingIntent.getBroadcast(c, 1, Intent(c, WakeReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         runCatching {
@@ -57,8 +58,16 @@ class WakeReceiver : BroadcastReceiver() {
             .onFailure { Notes.trouble(c, Live(false, "Files from your Mac", Phase.FAILED, trouble = Trouble.Kind.OTHER, detail = "Android blocked Flash in the background")) }
     }
 }
+/** Starts the listening again every so often. Android drops it when Bluetooth is turned off, and tells no closed app when it is back. */
+class ListenJob : android.app.job.JobService() {
+    companion object { fun plan(c: Context) = runCatching {
+        val js = c.getSystemService(android.app.job.JobScheduler::class.java); if (js.getPendingJob(1) != null) return@runCatching
+        js.schedule(android.app.job.JobInfo.Builder(1, ComponentName(c, ListenJob::class.java)).setPeriodic(15 * 60_000L).setPersisted(true).build()) } }
+    override fun onStartJob(p: android.app.job.JobParameters): Boolean { if (!FlashService.busy) Wake.arm(this); return false }
+    override fun onStopJob(p: android.app.job.JobParameters) = false
+}
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { Wake.arm(c); Share.publish(c); if (Store.always.value) runCatching { c.startForegroundService(FlashService.intent(c, "ready")) } }
+    override fun onReceive(c: Context, i: Intent) { Wake.arm(c); Share.publish(c) }
 }
 class SendTile : TileService() {
     @SuppressLint("StartActivityAndCollapseDeprecated")

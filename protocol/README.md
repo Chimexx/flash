@@ -23,7 +23,7 @@ Sender `begin {x, n, bytes, fp}`; receiver `from {i, off}`; for each file `f {i,
 The phone's files go first, then the Mac's.
 
 **More in one session.** The Mac's `state` carries `hold: 1` when it can stay connected. After a round the phone sends
-`idle` and waits (20 s on its own network, 60 s on a shared one). A new file on the phone starts with another `hi`; the Mac
+`idle` and waits (20 s). A new file on the phone starts with another `hi`; the Mac
 sends `more` and the phone answers with `hi`. `go` carries `k`, the number of the round. From the second round on, the TCP
 key names end in a space and `k` (`tcp p2m 1`), so no key is ever used with the same counter twice.
 If a receiver is offered a transfer id it has already finished, it answers `from {i: n}` and nothing is sent again.

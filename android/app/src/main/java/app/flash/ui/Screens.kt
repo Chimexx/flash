@@ -203,7 +203,7 @@ class Test(val name: String, val why: String, val ok: Boolean?, val button: Stri
             Row(Modifier.fillMaxWidth().clip(CircleShape).background(p.fill).padding(4.dp), Arrangement.spacedBy(4.dp)) { listOf("System", "Light", "Dark").forEachIndexed { i, n ->
                 Box(Modifier.weight(1f).height(44.dp).tap(Role.Tab) { setTheme(i) }.clip(CircleShape).background(if (theme == i) Blue else Color.Transparent), Alignment.Center) { T(n, 15, 600, if (theme == i) Color.White else p.ink) } } }
         } }
-        Card { Row2("Stay ready all the time", "Turn on if files from your Mac arrive late. Shows a quiet notification.") { Switch("Stay ready all the time", always, setAlways) }; Line()
+        Card { Row2("Wake up faster", "Turn on if files from your Mac arrive late. Uses a little more battery.") { Switch("Wake up faster", always, setAlways) }; Line()
             Row2("Receive while closed", woke); Line(); if (speed.isNotEmpty()) { Row2("Last transfer", speed); Line() }; Row2("Fix connection", "Checks everything Flash needs") { Btn("Check", false, 44, 15, f = fix) } }
         Card { Row2("Flash $version", when (update.step) { Update.Step.CHECKING -> "Checking"; Update.Step.CURRENT -> "You have the latest version"; Update.Step.READY -> "Flash ${update.version} is ready"; Update.Step.LOADING -> "Downloading, ${update.part}%"; Update.Step.INSTALLING -> "Installing"; Update.Step.FAILED -> update.why; else -> "Developer: Chimezie" }) {
             if (update.step !in listOf(Update.Step.CHECKING, Update.Step.LOADING, Update.Step.INSTALLING)) Btn(if (update.sha.isNotEmpty()) "Update" else "Check for update", update.sha.isNotEmpty(), 44, 15, f = check) } }

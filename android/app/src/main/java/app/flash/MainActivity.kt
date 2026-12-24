@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
                             val a by Store.ask.collectAsStateWithLifecycle(); val w by Store.always.collectAsStateWithLifecycle(); val woke by Store.lastWake.collectAsStateWithLifecycle(); val speed by Store.lastSpeed.collectAsStateWithLifecycle(); val sorted by Store.sorting.collectAsStateWithLifecycle(); val up by Update.state.collectAsStateWithLifecycle()
                             Settings(mac?.name ?: "", java.text.SimpleDateFormat("d MMMM", java.util.Locale.getDefault()).format(mac?.since ?: 0), a, w, theme, BuildConfig.VERSION_NAME,
                                 if (!exempt()) "Off. Allow Flash to run in the background." else if (woke == 0L) "On. Not used yet." else "On, last used ${ago(woke)}", speed, { settings = false },
-                                { Store.unpair(); settings = false; step = 0; FlashService.cancel(); Flash.queue.clear(); Flash.live.value = null }, Store::ask, { Store.always(it); Wake.arm(this@MainActivity); startForegroundService(FlashService.intent(this@MainActivity, "ready")) }, Store::theme,
+                                { Store.unpair(); settings = false; step = 0; FlashService.cancel(); Flash.queue.clear(); Flash.live.value = null }, Store::ask, { Store.always(it); Wake.arm(this@MainActivity); }, Store::theme,
                                 sorted, Store::sort, up, { if (up.sha.isNotEmpty()) Update.start(this@MainActivity) else Update.check(true) }, { doctor = true })
                         }
                         12 -> { var tick by remember { mutableIntStateOf(0) }; LaunchedEffect(Unit) { while (true) { delay(1500); tick++ } }; checks; tick

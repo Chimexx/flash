@@ -1,6 +1,6 @@
 name: Launch test
 on:
-  push: { paths: ["android/app/src/main/**", ".github/workflows/launch.yml"] }
+  push: { paths: ["android/app/src/main/**", "android/launch-test.sh", ".github/workflows/launch.yml"] }
 permissions: { contents: write }
 jobs:
   emulator:

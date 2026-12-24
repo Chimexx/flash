@@ -84,23 +84,18 @@ class FlashService : Service() {
     override fun onStartCommand(i: Intent?, flags: Int, id: Int): Int {
         startForeground(1, ongoing(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         val dev = if (Build.VERSION.SDK_INT >= 33) i?.getParcelableExtra("device", BluetoothDevice::class.java) else @Suppress("DEPRECATION") i?.getParcelableExtra("device")
-        when (i?.action) {
-            "ready" -> if (!running) rest()
-            else -> synchronized(this) { if (dev != null) ping = dev; if (!running) { running = true; stopping = false; thread(name = "flash") { work() } } }
-        }
-        return if (Store.always.value) START_STICKY else START_NOT_STICKY
+        synchronized(this) { if (dev != null) ping = dev; if (!running) { running = true; stopping = false; thread(name = "flash") { work() } } }
+        return START_NOT_STICKY
     }
 
-    /** Nothing to do: stay quietly ready if asked to, otherwise stop. */
-    private fun rest() {
-        if (Store.always.value && Store.mac.value != null) nm.notify(1, ongoing()) else { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
-    }
+    /** Nothing to do, so the service and its notification go away. Android keeps listening for the Mac, see [Wake]. */
+    private fun rest() { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
 
     private fun ongoing(): Notification {
         val l = Flash.live.value?.takeIf { running && it.phase in listOf(Phase.FINDING, Phase.CONNECTING, Phase.MOVING, Phase.WAITING) }
         val b = Notification.Builder(this, Notes.QUIET).setSmallIcon(R.drawable.ic_bolt).setColor(0xFF1F5EFF.toInt()).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, SendActivity::class.java).setAction("show").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
-        if (l == null) return b.setContentTitle(if (holding) "Ready for more" else if (running) "Connecting to your Mac" else "Ready to receive").build()
+        if (l == null) return b.setContentTitle(if (holding) "Ready for more" else "Connecting to your Mac").build()
         b.setContentTitle(if (l.toMac) "${l.title} to ${Store.mac.value?.name ?: "Mac"}" else "${l.title} from ${Store.mac.value?.name ?: "Mac"}")
         if (l.phase == Phase.MOVING) b.setContentText(Words.moving(l)) else if (l.phase == Phase.WAITING) b.setContentText("Still looking for your Mac") else if (l.detail.isNotEmpty()) b.setContentText(l.detail)
         b.setProgress(100, if (l.total > 0) (l.sent * 100 / l.total).toInt() else 0, l.phase != Phase.MOVING)
@@ -262,8 +257,8 @@ class FlashService : Service() {
     /** Stays connected for a moment, so another file from either side starts straight away. False when it is time to let go. */
     private fun linger(l: Link, way: Way): Boolean {
         l.send(JSONObject().put("op", "idle"))
-        // On a direct link the Mac is away from its own Wi-Fi, so that wait is short.
-        val t0 = SystemClock.elapsedRealtime(); val keep = if (way.direct) 20_000 else 60_000
+        // Short, because the Mac may be away from its own Wi-Fi and Android shows a notification meanwhile.
+        val t0 = SystemClock.elapsedRealtime(); val keep = 20_000
         holding = true; nm.notify(1, ongoing())
         try {
             while (SystemClock.elapsedRealtime() - t0 < keep) {

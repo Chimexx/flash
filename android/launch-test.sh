@@ -12,5 +12,6 @@ adb shell input tap $((W/2)) $((H*93/100)); shot 3-look-for-mac 5
 adb shell am broadcast -n $P/.WakeReceiver; adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity; shot 4-reopened
 echo "SHARE TARGETS:"; adb shell cmd package query-activities --brief -a android.intent.action.SEND -t image/png | grep $P
 echo "TEXT MENU:"; adb shell cmd package query-activities --brief -a android.intent.action.PROCESS_TEXT -t text/plain | grep $P
+echo "NOTIFICATIONS WHILE IDLE: $(adb shell dumpsys notification --noredact | grep -c "pkg=$P ")"
 if adb logcat -d -b crash | grep -A25 "FATAL EXCEPTION"; then echo "CRASHED"; exit 1; fi
 echo "LAUNCH PASS"
