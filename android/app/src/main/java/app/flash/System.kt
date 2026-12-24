@@ -31,18 +31,18 @@ object Share {
 
 /** A scan held by Android itself. It wakes Flash when the Mac asks, even if the app is closed. */
 object Wake {
-    @SuppressLint("MissingPermission")
     private var armed = 0L
     /** [soon]: skip it if this was done moments ago. Android counts every start against a small allowance. */
+    @SuppressLint("MissingPermission")
     fun arm(c: Context, soon: Boolean = false) {
-        val now = SystemClock.elapsedRealtime(); if (soon && armed != 0L && now - armed < 60_000) return; armed = now
+        val now = SystemClock.elapsedRealtime(); if (soon && armed != 0L && now - armed < 60_000) return
         if (Store.mac.value == null) return
         ListenJob.plan(c)
         val s = runCatching { c.getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner }.getOrNull() ?: return
         val pi = PendingIntent.getBroadcast(c, 1, Intent(c, WakeReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
         runCatching {
             runCatching { s.stopScan(pi) }
-            s.startScan(filters(*CALLING), ScanSettings.Builder().setScanMode(if (Store.always.value) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER).build(), pi)
+            s.startScan(filters(*CALLING), ScanSettings.Builder().setScanMode(if (Store.always.value) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER).build(), pi); armed = now
         }
     }
 }
@@ -67,7 +67,7 @@ class ListenJob : android.app.job.JobService() {
     override fun onStopJob(p: android.app.job.JobParameters) = false
 }
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { Wake.arm(c); Share.publish(c) }
+    override fun onReceive(c: Context, i: Intent) { Wake.arm(c, soon = i.action == android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED); Share.publish(c) }
 }
 class SendTile : TileService() {
     @SuppressLint("StartActivityAndCollapseDeprecated")

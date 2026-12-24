@@ -11,7 +11,7 @@ EXT="$APP/Contents/PlugIns/FlashShare.appex"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Flash"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-# The version comes from version.json. The folder is noted so Flash can update itself from here.
+# The version comes from version.json. The folder it is built from is noted so Flash can update itself from here.
 about() { /usr/bin/plutil -extract "$1" raw -o - ../version.json; }
 put() { /usr/libexec/PlistBuddy -c "Set :$1 $2" "$APP/Contents/Info.plist"; }
 put CFBundleShortVersionString "$(about version)"; put CFBundleVersion "$(about build)"

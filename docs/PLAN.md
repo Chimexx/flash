@@ -8,7 +8,7 @@ Status: approved and built. Step 0 passed on the real devices; the 50 minute wak
 - One connection can carry files both ways: the phone's first, then the Mac's.
 - No separate SHA-256 per file. Every record is already authenticated and in order, and a fingerprint of the file list guards resume.
 - LocalOnlyHotspot fallback left out, because the private network worked in step 0.
-- "Stay ready all the time" setting added on the phone, in case waking proves unreliable.
+- The phone listens through Android itself, with no lasting notification. "Wake up faster" makes that more eager.
 - Flash is in Share menus on the Mac through a small add-on, and in the text selection menu on Android.
 - "Nearby" on the Mac means the phone was seen in the last 3 minutes, since the phone does not advertise itself.
 
