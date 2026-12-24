@@ -63,17 +63,17 @@ class MainActivity : ComponentActivity() {
                         1 -> { checks; Permissions(perms()) { step = 2; look() } }
                         2 -> PickMac(macName, problem, ::look, ::begin)
                         3 -> Digits(code, waiting, ::agree) { pairing?.let { p -> thread { p.reject() } }; step = 2; look() }
-                        4 -> Paired(live, { Flash.retry(this) }) { if (live?.phase != Phase.MOVING) { if (live?.phase == Phase.FAILED) Flash.cancel(this); Flash.live.value = null }; step = 0 }
+                        4 -> Paired(live, { Flash.retry(this@MainActivity) }) { if (live?.phase != Phase.MOVING) { if (live?.phase == Phase.FAILED) Flash.cancel(this@MainActivity); Flash.live.value = null }; step = 0 }
                         11 -> {
                             val a by Store.ask.collectAsStateWithLifecycle(); val w by Store.always.collectAsStateWithLifecycle(); val woke by Store.lastWake.collectAsStateWithLifecycle()
                             Settings(mac?.name ?: "", java.text.SimpleDateFormat("d MMMM", java.util.Locale.getDefault()).format(mac?.since ?: 0), a, w, theme, BuildConfig.VERSION_NAME,
                                 if (!exempt()) "Off. Allow Flash to run in the background." else if (woke == 0L) "On. Not used yet." else "On, last used ${ago(woke)}", { settings = false },
-                                { Store.unpair(); settings = false; step = 0; Flash.queue.clear(); Flash.live.value = null }, Store::ask, { Store.always(it); Wake.arm(this); startForegroundService(FlashService.intent(this, "ready")) }, Store::theme)
+                                { Store.unpair(); settings = false; step = 0; Flash.queue.clear(); Flash.live.value = null }, Store::ask, { Store.always(it); Wake.arm(this@MainActivity); startForegroundService(FlashService.intent(this@MainActivity, "ready")) }, Store::theme)
                         }
                         else -> {
                             val past by Store.past.collectAsStateWithLifecycle(); val seen by Flash.nearby.collectAsStateWithLifecycle(); var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                             LaunchedEffect(Unit) { while (true) { delay(5000); now = System.currentTimeMillis() } }
-                            Home(mac?.name ?: "", maxOf(now, seen) - seen < 20_000, past, live, settings = { settings = true }, send = { picker.launch(arrayOf("*/*")) }, open = ::open, panel = { startActivity(Intent(this, SendActivity::class.java).setAction("show")) })
+                            Home(mac?.name ?: "", maxOf(now, seen) - seen < 20_000, past, live, settings = { settings = true }, send = { picker.launch(arrayOf("*/*")) }, open = ::open, panel = { startActivity(Intent(this@MainActivity, SendActivity::class.java).setAction("show")) })
                         }
                     }
                 }

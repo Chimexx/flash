@@ -109,6 +109,7 @@ class FlashService : Service() {
             runCatching { wifi.release() }; runCatching { wake.release() }
             synchronized(this) { running = false }
             Wake.arm(this)
+            Handler(mainLooper).postDelayed({ if (Flash.live.value?.phase == Phase.DONE) Flash.live.value = null }, 4000)
             Handler(mainLooper).post { if (!running) { if (ping != null || (Flash.queue.isNotEmpty() && Flash.live.value?.phase == Phase.FINDING)) onStartCommand(intent(this, "run"), 0, 0) else rest() } }
         }
     }

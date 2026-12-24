@@ -21,9 +21,9 @@ android {
         create("release") {
             System.getenv("KEYSTORE_PATH")?.let { p ->
                 storeFile = file(p)
-                storePassword = System.getenv("KEYSTORE_PASSWORD").trim()
-                keyAlias = System.getenv("KEY_ALIAS").trim()
-                keyPassword = System.getenv("KEY_PASSWORD").trim()
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = "flash"
+                keyPassword = storePassword
             }
         }
     }

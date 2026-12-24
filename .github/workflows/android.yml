@@ -14,14 +14,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.10.2" }
       - name: Signing key
-        env: { KEYSTORE_B64: "${{ secrets.KEYSTORE_B64 }}" }
+        env: { FLASH_SIGNING: "${{ secrets.FLASH_SIGNING }}" }
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/flash.keystore"; echo "KEYSTORE_PATH=$RUNNER_TEMP/flash.keystore" >> "$GITHUB_ENV"; echo SIGNED=1 >> "$GITHUB_ENV"; else echo "No signing secrets yet: building without publishing"; fi
+          # One secret, "password:keystore in base64".
+          if [ -n "$FLASH_SIGNING" ]; then
+            echo "${FLASH_SIGNING#*:}" | tr -d ' \n\r' | base64 -d > "$RUNNER_TEMP/flash.keystore"
+            echo "::add-mask::${FLASH_SIGNING%%:*}"
+            { echo "KEYSTORE_PATH=$RUNNER_TEMP/flash.keystore"; echo "KEYSTORE_PASSWORD=${FLASH_SIGNING%%:*}"; echo SIGNED=1; } >> "$GITHUB_ENV"
+          else echo "No FLASH_SIGNING secret yet: building without publishing"; fi
       - name: Test and build
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle testReleaseUnitTest assembleRelease --no-daemon
       - name: Publish Flash.apk
         if: env.SIGNED == '1'
