@@ -44,7 +44,7 @@ private struct Blur: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView { let v = NSVisualEffectView(); v.material = .popover; v.blendingMode = .behindWindow; v.state = .active; return v }
     func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }
-func tint(_ e: String) -> Color {
+func tileColor(_ e: String) -> Color {
     switch e {
     case "PDF": return Color(red: 0.72, green: 0.20, blue: 0.16)
     case "XLSX", "XLS", "CSV": return Color(red: 0.11, green: 0.48, blue: 0.27)
@@ -59,7 +59,7 @@ struct Tile: View {
     @Local private var pic: NSImage?
     var body: some View {
         ZStack {
-            if let p = pic { Image(nsImage: p).resizable().aspectRatio(contentMode: .fill) } else { tint(ext); Text(ext).font(.system(size: 9, weight: .bold)).foregroundStyle(.white) }
+            if let p = pic { Image(nsImage: p).resizable().aspectRatio(contentMode: .fill) } else { tileColor(ext); Text(ext).font(.system(size: 9, weight: .bold)).foregroundStyle(.white) }
         }
         .frame(width: 36, height: 36).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .task(id: path) { if let p = path { pic = await Thumbs.make(p) } }
@@ -140,7 +140,7 @@ struct PanelView: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.12)).frame(height: 4); Capsule().fill(blue).frame(width: g.size.width * l.part, height: 4)
-                Group { if let i = l.icon { Image(nsImage: i).resizable().frame(width: 42, height: 42) } else { tint(l.ext).frame(width: 34, height: 40).overlay(Text(l.ext).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)).clipShape(RoundedRectangle(cornerRadius: 6)) } }
+                Group { if let i = l.icon { Image(nsImage: i).resizable().frame(width: 42, height: 42) } else { tileColor(l.ext).frame(width: 34, height: 40).overlay(Text(l.ext).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)).clipShape(RoundedRectangle(cornerRadius: 6)) } }
                     .overlay(alignment: .bottomTrailing) { if l.phase == .done { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, blue).font(.system(size: 18)).offset(x: 5, y: 3) } }
                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2).offset(x: (g.size.width - 42) * l.part)
             }.frame(maxHeight: .infinity).animation(.linear(duration: 0.12), value: l.part)

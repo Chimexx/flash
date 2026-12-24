@@ -297,10 +297,10 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     }
     func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list] }
     func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
-        let i = r.notification.request.content.userInfo
+        let i = r.notification.request.content.userInfo; let link = i["link"] as? String, path = i["path"] as? String
         await MainActor.run {
-            if let l = i["link"] as? String, let u = URL(string: l) { NSWorkspace.shared.open(u) }
-            else if let p = i["path"] as? String, !p.isEmpty { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
+            if let l = link, let u = URL(string: l) { NSWorkspace.shared.open(u) }
+            else if let p = path, !p.isEmpty { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) }
         }
     }
 }
