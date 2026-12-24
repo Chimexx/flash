@@ -21,7 +21,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class Shots {
-    @get:Rule val pz = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 1080, screenHeight = 2400), theme = "app.flash:style/Main", showSystemUi = false)
+    @get:Rule val pz = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 1080, screenHeight = 2400), theme = "android:Theme.Material.Light.NoActionBar", showSystemUi = false)
     private fun pic(sky: Int, sea: Int) = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888).also { b -> val c = android.graphics.Canvas(b); val p = Paint(); p.color = sky; c.drawRect(0f, 0f, 120f, 72f, p); p.color = sea; c.drawRect(0f, 72f, 120f, 120f, p); p.color = 0xFFFFF3B8.toInt(); c.drawCircle(74f, 58f, 14f, p) }.asImageBitmap()
     private val pics by lazy { listOf(pic(0xFFF2985B.toInt(), 0xFF2F5673.toInt()), pic(0xFF46B1CF.toInt(), 0xFFE8C98D.toInt()), pic(0xFF31435A.toInt(), 0xFF182338.toInt())) }
     private fun shot(n: String, dark: Boolean = false, f: @Composable () -> Unit) = pz.snapshot(n) { CompositionLocalProvider(LocalPal provides if (dark) Dark else Light) { f() } }
