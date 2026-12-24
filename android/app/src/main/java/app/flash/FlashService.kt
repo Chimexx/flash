@@ -30,11 +30,14 @@ object Flash {
     val live = MutableStateFlow<Live?>(null)
     val nearby = MutableStateFlow(0L)
     val queue = ConcurrentLinkedDeque<Job>()
-    @Volatile var waitUntil = 0L
+    /** The Mac as last seen over Bluetooth. Its address changes now and then, so only a fresh one is of use. */
+    @Volatile private var spotted: Pair<BluetoothDevice, Long>? = null
+    fun spot(d: BluetoothDevice) { spotted = d to SystemClock.elapsedRealtime(); nearby.value = System.currentTimeMillis() }
+    fun spotted() = spotted?.takeIf { SystemClock.elapsedRealtime() - it.second < 20_000 }?.first
 
     fun send(c: Context, job: Job) {
         queue.add(job)
-        if (live.value.let { it == null || it.phase in listOf(Phase.DONE, Phase.FAILED, Phase.WAITING) }) live.value = preview(job, Phase.FINDING)
+        if (live.value.let { it == null || it.phase in listOf(Phase.DONE, Phase.FAILED) }) live.value = preview(job, Phase.FINDING)
         val i = FlashService.intent(c, "run")
         // The files stay readable for as long as the service runs, even after the sending app closes.
         if (job.files.isNotEmpty()) { i.clipData = ClipData("files", arrayOf("*/*"), ClipData.Item(job.files[0])).apply { job.files.drop(1).forEach { addItem(ClipData.Item(it)) } }; i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
@@ -42,9 +45,7 @@ object Flash {
     }
     fun preview(j: Job, p: Phase) = Live(true, j.title, p, 0, j.bytes, thumbs = j.files.take(3), ext = j.ready?.firstOrNull()?.let { Items.ext(it.path) } ?: if (j.text != null) (if (j.isLink) "LINK" else "TEXT") else "FILE", test = j.test)
     fun retry(c: Context) { queue.peek()?.let { live.value = preview(it, Phase.FINDING) }; c.startForegroundService(FlashService.intent(c, "run")) }
-    fun waitForMac(c: Context) { waitUntil = System.currentTimeMillis() + 600_000; queue.peek()?.let { live.value = preview(it, Phase.WAITING) }; Wake.arm(c) }
     fun cancel(c: Context) {
-        waitUntil = 0
         if (!FlashService.cancel()) { queue.poll()?.let { Items.forget(c, it) }; live.value = null; Wake.arm(c) }
     }
 }
@@ -86,12 +87,12 @@ class FlashService : Service() {
     }
 
     private fun ongoing(): Notification {
-        val l = Flash.live.value?.takeIf { running && it.phase in listOf(Phase.FINDING, Phase.CONNECTING, Phase.MOVING) }
+        val l = Flash.live.value?.takeIf { running && it.phase in listOf(Phase.FINDING, Phase.CONNECTING, Phase.MOVING, Phase.WAITING) }
         val b = Notification.Builder(this, Notes.QUIET).setSmallIcon(R.drawable.ic_bolt).setColor(0xFF1F5EFF.toInt()).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, SendActivity::class.java).setAction("show").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
         if (l == null) return b.setContentTitle(if (running) "Connecting to your Mac" else "Ready to receive").build()
         b.setContentTitle(if (l.toMac) "${l.title} to ${Store.mac.value?.name ?: "Mac"}" else "${l.title} from ${Store.mac.value?.name ?: "Mac"}")
-        if (l.phase == Phase.MOVING) b.setContentText(Words.moving(l)) else if (l.detail.isNotEmpty()) b.setContentText(l.detail)
+        if (l.phase == Phase.MOVING) b.setContentText(Words.moving(l)) else if (l.phase == Phase.WAITING) b.setContentText("Still looking for your Mac") else if (l.detail.isNotEmpty()) b.setContentText(l.detail)
         b.setProgress(100, if (l.total > 0) (l.sent * 100 / l.total).toInt() else 0, l.phase != Phase.MOVING)
         return b.addAction(Notification.Action.Builder(null, "Cancel", ActionReceiver.pending(this, "cancel", null)).build()).build()
     }
@@ -150,6 +151,29 @@ class FlashService : Service() {
     }
     private fun check() { if (stopping) throw Cancelled() }
 
+    /**
+     * Connects to the Mac. With something to send, keeps looking for ten minutes, so a slow or sleeping Mac needs nothing from the user.
+     * The service stays up meanwhile, which also keeps the shared files readable.
+     */
+    private fun reach(l: Link, dev: BluetoothDevice?, job: Job?) {
+        (dev ?: Flash.spotted().takeIf { seen == null })?.let { d ->
+            seen = d
+            try { l.connect(d); return } catch (e: Trouble) { if (dev != null && job == null) throw e; check() }
+        }
+        val t0 = SystemClock.elapsedRealtime()
+        while (true) try {
+            val gone = SystemClock.elapsedRealtime() - t0
+            l.find(if (gone < 15_000) 15 else 30, gone > 60_000).let { seen = it; l.connect(it) }; return
+        } catch (e: Trouble) {
+            check()
+            val gone = SystemClock.elapsedRealtime() - t0
+            if (e.kind !in listOf(Trouble.Kind.NOT_FOUND, Trouble.Kind.LOST) || job == null || gone > 600_000) throw e
+            android.util.Log.i("Flash", "Mac not reached after ${gone / 1000} s: ${e.message}")
+            if (gone > 14_000 && Flash.live.value?.phase != Phase.WAITING) { Flash.live.value = Flash.preview(job, Phase.WAITING); nm.notify(1, ongoing()) }
+            Thread.sleep(500)
+        }
+    }
+
     /** ANY starts on a Wi-Fi both already use, and leaves it if it turns out slow. */
     private enum class Route { ANY, DIRECT, SHARED }
     private var route = Route.ANY
@@ -169,9 +193,10 @@ class FlashService : Service() {
         val l = Link(this); link = l; check()
         var net: Direct? = null; var joined = false
         try {
-            if (dev != null) { seen = dev; l.connect(dev) } else { var n = 0; while (true) try { l.find(12).let { seen = it; l.connect(it) }; break } catch (e: Trouble) { if (e.kind != Trouble.Kind.NOT_FOUND || l.missed || ++n > 2) throw e } }; check()
+            reach(l, dev, job); check()
             if (job != null) Flash.live.update { it?.copy(phase = Phase.CONNECTING) }
-            val keys = l.hello(mac); Flash.nearby.value = System.currentTimeMillis(); if (dev != null && route != Route.DIRECT) Store.woke()
+            nm.notify(1, ongoing())
+            val keys = l.hello(mac); seen?.let(Flash::spot); if (dev != null && route != Route.DIRECT) Store.woke()
             val up = job?.let { j -> JSONObject().put("x", j.id).put("title", j.title).put("bytes", j.bytes).put("n", j.ready!!.size).apply { j.text?.let { put("text", it.take(20_000)) } } }
             l.send(JSONObject().put("op", "hi").put("name", phoneName(this)).put("up", up ?: JSONObject.NULL))
             val st = l.await(10, "state")

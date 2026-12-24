@@ -71,7 +71,6 @@ class SendActivity : ComponentActivity() {
         when (k) {
             Trouble.Kind.WIFI_OFF -> { fixing = true; startActivity(Intent(Settings.Panel.ACTION_WIFI)) }
             Trouble.Kind.BLUETOOTH_OFF -> { fixing = true; runCatching { @Suppress("DEPRECATION") startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), 1) } }
-            Trouble.Kind.NOT_FOUND -> Flash.waitForMac(this)
             Trouble.Kind.NOT_PAIRED -> { startActivity(Intent(this, MainActivity::class.java)); close() }
             else -> Flash.retry(this)
         }

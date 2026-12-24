@@ -32,14 +32,16 @@ object Share {
 /** A scan held by Android itself. It wakes Flash when the Mac asks, even if the app is closed. */
 object Wake {
     @SuppressLint("MissingPermission")
-    fun arm(c: Context) {
+    private var armed = 0L
+    /** [soon]: skip it if this was done moments ago. Android counts every start against a small allowance. */
+    fun arm(c: Context, soon: Boolean = false) {
+        val now = SystemClock.elapsedRealtime(); if (soon && armed != 0L && now - armed < 60_000) return; armed = now
         if (Store.mac.value == null) return
         val s = runCatching { c.getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner }.getOrNull() ?: return
         val pi = PendingIntent.getBroadcast(c, 1, Intent(c, WakeReceiver::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-        val waiting = System.currentTimeMillis() < Flash.waitUntil
         runCatching {
             runCatching { s.stopScan(pi) }
-            s.startScan(if (waiting) filters(*CALLING, *HERE) else filters(*CALLING), ScanSettings.Builder().setScanMode(if (waiting || Store.always.value) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER).build(), pi)
+            s.startScan(filters(*CALLING), ScanSettings.Builder().setScanMode(if (Store.always.value) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER).build(), pi)
         }
     }
 }
@@ -50,7 +52,7 @@ class WakeReceiver : BroadcastReceiver() {
             else @Suppress("DEPRECATION") i.getParcelableArrayListExtra(BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT))?.firstOrNull() ?: return
         val now = SystemClock.elapsedRealtime()
         if (FlashService.busy || (last != 0L && now - last < 6_000)) return
-        last = now; Flash.waitUntil = 0
+        last = now
         runCatching { c.startForegroundService(FlashService.intent(c, "run").putExtra("device", r.device)) }
             .onFailure { Notes.trouble(c, Live(false, "Files from your Mac", Phase.FAILED, trouble = Trouble.Kind.OTHER, detail = "Android blocked Flash in the background")) }
     }
@@ -138,7 +140,7 @@ object Words {
     fun trouble(l: Live): Pair<String, String> = when (l.trouble) {
         Trouble.Kind.WIFI_OFF -> "Wi-Fi is off on your phone" to "Flash needs it to reach your Mac directly. It will not use your mobile data."
         Trouble.Kind.BLUETOOTH_OFF -> "Bluetooth is off on your phone" to "Flash uses it to find your Mac."
-        Trouble.Kind.NOT_FOUND -> "Open your Mac" to "It looks asleep or too far away. ${l.title.let { if (it.isEmpty()) "Your files" else it }} will send as soon as it wakes, for the next 10 minutes."
+        Trouble.Kind.NOT_FOUND -> "Your Mac did not answer" to "Check that it is awake and close, with Bluetooth on and Flash in its menu bar."
         Trouble.Kind.NOT_PAIRED -> "Pair your Mac again" to "This phone and Mac no longer recognise each other. Unpair both, then set up again."
         Trouble.Kind.JOIN -> "Your Mac could not connect" to "Check that Wi-Fi is on and Location is allowed for Flash on the Mac, then try again."
         Trouble.Kind.NETWORK -> "Your phone could not open its network" to "Turn off your phone's hotspot if it is on, then try again."
@@ -149,7 +151,7 @@ object Words {
         else -> "The connection dropped" to "Keep both devices close. Flash carries on from where it stopped."
     }
     fun moving(l: Live) = listOfNotNull("${size(l.sent)} of ${size(l.total)}", l.speed.takeIf { it > 0 }?.let(::pace), l.left?.let { if (it >= 90) "${(it + 30) / 60} min left" else "$it s left" }).joinToString(", ")
-    fun button(k: Trouble.Kind?) = when (k) { Trouble.Kind.WIFI_OFF -> "Turn on Wi-Fi"; Trouble.Kind.BLUETOOTH_OFF -> "Turn on Bluetooth"; Trouble.Kind.NOT_FOUND -> "Send when it wakes"; Trouble.Kind.NOT_PAIRED -> "Open Flash"; else -> "Try again" }
+    fun button(k: Trouble.Kind?) = when (k) { Trouble.Kind.WIFI_OFF -> "Turn on Wi-Fi"; Trouble.Kind.BLUETOOTH_OFF -> "Turn on Bluetooth"; Trouble.Kind.NOT_PAIRED -> "Open Flash"; else -> "Try again" }
 }
 /** Speed, with a decimal where it matters. */
 fun pace(b: Long): String = if (b in 100_000 until 10_000_000) "%.1f MB/s".format(b / 1e6) else size(b) + "/s"

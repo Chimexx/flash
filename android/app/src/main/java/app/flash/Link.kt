@@ -85,7 +85,7 @@ class Link(private val c: Context) {
      * Finds the Mac. When other Mac apps use Bluetooth too, macOS can push Flash's id into an area only Apple devices read.
      * Such adverts are recognisable but nameless, so those devices are tried one by one if nothing better turns up.
      */
-    fun find(seconds: Long): BluetoothDevice {
+    fun find(seconds: Long, calm: Boolean = false): BluetoothDevice {
         val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: throw Trouble(Trouble.Kind.BLUETOOTH_OFF)
         val found = LinkedBlockingQueue<BluetoothDevice>()
         val all = java.util.concurrent.ConcurrentHashMap<String, Boolean>(); val maybe = java.util.concurrent.ConcurrentHashMap<String, Pair<BluetoothDevice, Int>>()
@@ -101,11 +101,14 @@ class Link(private val c: Context) {
         }
         // With the screen on everything is looked at; Android only allows filtered searches with it off.
         val on = c.getSystemService(android.os.PowerManager::class.java).isInteractive
-        scanner.startScan(if (on) null else filters(*HERE, *CALLING), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
+        fun start() = scanner.startScan(if (on) null else filters(*HERE, *CALLING), ScanSettings.Builder().setScanMode(if (calm) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
+        start(); var again = 0
         try {
             for (n in 1..(seconds * 5).toInt()) {
                 if (stopped) throw Cancelled()
                 found.poll(200, TimeUnit.MILLISECONDS)?.let { return it }
+                // Android refuses an app that starts searches too often. It allows them again a little later.
+                if (failed.get() != 0 && ++again >= 35) { again = 0; failed.set(0); runCatching { scanner.stopScan(scan) }; start() }
                 if (n > 25) maybe.values.filter { it.first.address !in notOurs }.maxByOrNull { it.second }?.let { guesses += it.first.address; return it.first }
             }
             missed = true

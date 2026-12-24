@@ -45,10 +45,10 @@ import app.flash.*
 @Composable fun PanelBody(l: Live, mac: String, thumbs: List<ImageBitmap> = emptyList(), cancel: () -> Unit, hide: () -> Unit, done: () -> Unit, main: () -> Unit) {
     val p = LocalPal.current
     val trouble = if (l.phase == Phase.FAILED) Words.trouble(l) else null
-    val head = trouble?.first ?: when (l.phase) { Phase.DONE -> if (l.toMac) "On your Mac" else "On your phone"; Phase.WAITING -> "Waiting for your Mac"; else -> if (l.toMac) "${l.title} to $mac" else "${l.title} from $mac" }
+    val head = trouble?.first ?: when (l.phase) { Phase.DONE -> if (l.toMac) "On your Mac" else "On your phone"; Phase.WAITING -> "Still looking for your Mac"; else -> if (l.toMac) "${l.title} to $mac" else "${l.title} from $mac" }
     val sub = trouble?.second ?: when (l.phase) {
         Phase.FINDING -> l.detail.ifEmpty { "Looking for your Mac" }; Phase.CONNECTING -> l.detail.ifEmpty { "Connecting" }; Phase.ASKING -> "Accept it on your Mac"
-        Phase.WAITING -> "${l.title} will send when it wakes, for the next 10 minutes. You can close this."
+        Phase.WAITING -> "${l.title} will send as soon as it answers. If your Mac is asleep, open it. You can hide this."
         Phase.DONE -> if (l.total > 0) "${size(l.total)}, saved in Downloads" else "Sent"
         else -> Words.moving(l)
     }

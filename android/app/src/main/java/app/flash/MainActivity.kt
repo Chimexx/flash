@@ -104,12 +104,12 @@ class MainActivity : ComponentActivity() {
     private fun agree() { waiting = true; work { p -> p.confirm(); runOnUiThread { pairing = null; waiting = false; step = 4; Flash.send(this, Job(test = true)) } } }
 
     // ---- is the Mac nearby? Only checked while this screen is open. ----
-    private val seen = object : ScanCallback() { override fun onScanResult(t: Int, r: ScanResult) { Flash.nearby.value = System.currentTimeMillis() } }
+    private val seen = object : ScanCallback() { override fun onScanResult(t: Int, r: ScanResult) { Flash.spot(r.device) } }
     @SuppressLint("MissingPermission") private fun scan(on: Boolean) = runCatching {
         val s = getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner ?: return@runCatching
         if (on && Store.mac.value != null) s.startScan(filters(*HERE, *CALLING), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), seen) else s.stopScan(seen)
     }
-    override fun onResume() { super.onResume(); visible = true; checks++; scan(true); Wake.arm(this) }
+    override fun onResume() { super.onResume(); visible = true; checks++; scan(true); Wake.arm(this, soon = true) }
     override fun onPause() { visible = false; scan(false); super.onPause() }
     override fun onDestroy() { if (isFinishing) stopPairing(); super.onDestroy() }
 }

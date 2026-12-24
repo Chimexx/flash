@@ -49,7 +49,7 @@ class Shots {
             shot("8-sending-$d", d) { over(d, live) }
             shot("9-done-$d", d) { over(d, live.copy(phase = Phase.DONE)) }
             shot("10-wifi-$d", d) { over(d, live.copy(phase = Phase.FAILED, trouble = Trouble.Kind.WIFI_OFF)) }
-            shot("11-asleep-$d", d) { over(d, live.copy(phase = Phase.FAILED, trouble = Trouble.Kind.NOT_FOUND)) }
+            shot("11-asleep-$d", d) { over(d, live.copy(phase = Phase.WAITING)) }
         }
     }
 }
