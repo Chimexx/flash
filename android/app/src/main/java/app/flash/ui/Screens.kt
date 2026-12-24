@@ -167,6 +167,8 @@ class Test(val name: String, val why: String, val ok: Boolean?, val button: Stri
             if (t.ok == false && t.button != null) Btn(t.button, true, 44, 15, f = t.go)
             else if (t.ok == true) Box(Modifier.size(28.dp).clip(CircleShape).background(Blue).semantics { contentDescription = "OK" }, Alignment.Center) { Tick(14.dp) } } } }
         Card { Column(Modifier.padding(horizontal = 18.dp, vertical = 14.dp), Arrangement.spacedBy(14.dp)) {
+            var kept by remember { mutableStateOf<Live?>(null) }; LaunchedEffect(live) { if (live != null) kept = live }
+            @Suppress("NAME_SHADOWING") val live = live ?: kept?.takeIf { it.phase in listOf(Phase.DONE, Phase.FAILED) }
             val busy = live != null && live.phase !in listOf(Phase.DONE, Phase.FAILED)
             Column { T(when { live == null -> "Try it now"; live.phase == Phase.DONE -> "It works"; live.phase == Phase.FAILED -> Words.trouble(live).first; else -> "Testing" }, 16, 600)
                 T(when { live == null -> "Sends a tiny file to your Mac."; live.phase == Phase.DONE -> "The test file arrived on your Mac."; live.phase == Phase.FAILED -> Words.trouble(live).second; live.phase == Phase.WAITING -> "Your Mac has not answered yet. Check that it is awake and Flash is in its menu bar."; live.phase == Phase.FINDING -> "Looking for your Mac"; else -> "Connecting" }, 14, color = p.soft) }

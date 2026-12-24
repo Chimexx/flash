@@ -77,7 +77,7 @@ object Items {
 
 /** Which folder each type of file goes to. */
 enum class Kinds(val title: String, val own: String, val offAtFirst: Boolean) {
-    MEDIA("Photos and videos", "Gallery", false), MUSIC("Music and voice notes", "Music", true), DOCS("Documents", "Documents", true);
+    MEDIA("Photos and videos", "Gallery", false), MUSIC("Music", "Music", true), DOCS("Documents", "Documents", true);
     companion object {
         private val docs = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "md", "pages", "numbers", "key", "epub", "odt", "ods", "odp")
         fun of(type: String, name: String) = when { type.startsWith("image/") || type.startsWith("video/") -> MEDIA; type.startsWith("audio/") -> MUSIC; name.substringAfterLast('.', "").lowercase() in docs -> DOCS; else -> null }
