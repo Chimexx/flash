@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
                         else -> {
                             val past by Store.past.collectAsStateWithLifecycle(); val seen by Flash.nearby.collectAsStateWithLifecycle(); var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
                             LaunchedEffect(Unit) { while (true) { delay(5000); now = System.currentTimeMillis() } }
-                            Home(mac?.name ?: "", maxOf(now, seen) - seen < 20_000, past, live, settings = { settings = true }, send = { picker.launch(arrayOf("*/*")) }, open = ::open, panel = { if (live?.phase == Phase.DONE) Flash.live.value = null else startActivity(Intent(this@MainActivity, SendActivity::class.java).setAction("show")) })
+                            Home(mac?.name ?: "", maxOf(now, seen) - seen < 20_000, past, live, settings = { settings = true }, send = { picker.launch(arrayOf("*/*")) }, open = ::open, locate = { r -> (r.dir ?: Folder.of(this@MainActivity, r.uri?.let(Uri::parse)))?.let { Folder.show(this@MainActivity, it) } ?: android.widget.Toast.makeText(this@MainActivity, "That file is no longer there", android.widget.Toast.LENGTH_SHORT).show() }, panel = { if (live?.phase == Phase.DONE) Flash.live.value = null else startActivity(Intent(this@MainActivity, SendActivity::class.java).setAction("show")) })
                         }
                     }
                 }

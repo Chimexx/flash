@@ -2,6 +2,7 @@ package app.flash
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -72,6 +73,39 @@ object Items {
     }
     fun forget(c: Context, job: Job) { File(c.cacheDir, "out/${job.id}").deleteRecursively() }
     fun ext(n: String) = n.substringAfterLast('.', "").uppercase().take(4).ifEmpty { "FILE" }
+}
+
+/** Where a file sits on the phone, and showing it there. */
+object Folder {
+    private val root: String get() = Environment.getExternalStorageDirectory().path
+    /** The folder a shared or saved file is in, or null when the app it came from does not say. */
+    fun of(c: Context, u: Uri?): String? = runCatching {
+        if (u == null) return null
+        if (u.authority == "com.android.externalstorage.documents") {
+            val (vol, path) = DocumentsContract.getDocumentId(u).split(":", limit = 2)
+            return (if (vol == "primary") root else "/storage/$vol") + "/" + path.substringBeforeLast('/', "")
+        }
+        if (DocumentsContract.isDocumentUri(c, u)) DocumentsContract.getDocumentId(u).let { if (it.startsWith("raw:")) return it.removePrefix("raw:").substringBeforeLast('/') }
+        val m = if (u.authority == MediaStore.AUTHORITY) u else MediaStore.getMediaUri(c, u) ?: return null
+        c.contentResolver.query(m, null, null, null, null)?.use { q ->
+            if (!q.moveToFirst()) return null
+            @Suppress("DEPRECATION") q.getColumnIndex(MediaStore.MediaColumns.DATA).takeIf { it >= 0 }?.let(q::getString)?.takeIf { it.startsWith("/storage/") }?.let { return it.substringBeforeLast('/') }
+            q.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH).takeIf { it >= 0 }?.let(q::getString)?.let { "$root/${it.trimEnd('/')}" }
+        }
+    }.getOrNull()
+
+    /** Samsung's My Files first, then the file browser that comes with Android. */
+    fun show(c: Context, dir: String) {
+        val id = if (dir.startsWith(root)) "primary:" + dir.removePrefix(root).trim('/') else dir.removePrefix("/storage/").let { it.substringBefore('/') + ":" + it.substringAfter('/', "") }
+        val at = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", id)
+        val tries = listOf(
+            Intent("samsung.myfiles.intent.action.LAUNCH_MY_FILES").setPackage("com.sec.android.app.myfiles").putExtra("samsung.myfiles.intent.extra.START_PATH", dir),
+            Intent(Intent.ACTION_VIEW).setPackage("com.google.android.documentsui").setDataAndType(at, DocumentsContract.Document.MIME_TYPE_DIR),
+            Intent(Intent.ACTION_VIEW).setPackage("com.android.documentsui").setDataAndType(at, DocumentsContract.Document.MIME_TYPE_DIR),
+            Intent(Intent.ACTION_VIEW).setDataAndType(at, DocumentsContract.Document.MIME_TYPE_DIR))
+        if (tries.none { i -> runCatching { c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess })
+            android.widget.Toast.makeText(c, "It is in " + dir.removePrefix("$root/"), android.widget.Toast.LENGTH_LONG).show()
+    }
 }
 
 /** Saves photos and videos to the Gallery album "Flash", and everything else to Downloads/Flash. Remembers its place for resume. */

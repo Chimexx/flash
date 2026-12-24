@@ -29,7 +29,7 @@ class Shots {
     @Composable private fun over(dark: Boolean, l: Live) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(if (dark) listOf(Color(0xFF1B2745), Color(0xFF5A5F90)) else listOf(Color(0xFF1F6F99), Color(0xFFF3CF98)))).padding(10.dp), Alignment.BottomCenter) {
         Box(Modifier.clip(RoundedCornerShape(32.dp)).background(LocalPal.current.glass)) { PanelBody(l, "MacBook Air", pics, {}, {}, {}, {}) } }
     private fun now(min: Long) = System.currentTimeMillis() - min * 60_000
-    private val past = listOf(Past("3 photos", true, now(0), "image/jpeg", "JPG", null), Past("Budget.xlsx", false, now(20), "", "XLSX", null), Past("Trip plan.pdf", false, now(200), "", "PDF", null), Past("maps.app.goo.gl", true, now(400), "", "LINK", null, true), Past("Voice note.m4a", true, now(500), "", "M4A", null))
+    private val past = listOf(Past("3 photos", true, now(0), "image/jpeg", "JPG", null, dir = "x"), Past("Budget.xlsx", false, now(20), "", "XLSX", null, dir = "x"), Past("Trip plan.pdf", false, now(200), "", "PDF", null, dir = "x"), Past("maps.app.goo.gl", true, now(400), "", "LINK", null, true), Past("Voice note.m4a", true, now(500), "", "M4A", null, dir = "x"))
 
     @Test fun setup() {
         shot("1-welcome") { Welcome {} }
@@ -40,7 +40,7 @@ class Shots {
     }
     @Test fun home() {
         for (d in listOf(false, true)) {
-            shot("6-home-$d", d) { Home("MacBook Air", true, past, null, mapOf("3 photos" to pics[0]), {}, {}, {}, {}) }
+            shot("6-home-$d", d) { Home("MacBook Air", true, past, null, mapOf("3 photos" to pics[0]), {}, {}, {}, {}, {}) }
             shot("7-settings-$d", d) { Settings("MacBook Air", "24 December", false, false, 0, "1.0", "On, last used today", "24 MB/s, direct, 5 GHz", {}, {}, {}, {}, {}) }
         }
     }

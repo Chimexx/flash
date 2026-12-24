@@ -213,7 +213,7 @@ class FlashService : Service() {
                         Flash.live.value = Live(false, down.getString("title"), Phase.MOVING, 0, down.getLong("bytes"), ext = Items.ext(down.getString("title")))
                         val box = Saver(this); val m = Meter(down.getLong("bytes"), if (may && !files) ::leave else null); Transfer.receive(r, box, { stopping }) { n, _ -> m.at(n) }; m.end(how)
                         val got = box.saved; val title = down.getString("title")
-                        got.firstOrNull()?.let { Store.add(Past(title, false, System.currentTimeMillis(), it.getString("mime"), Items.ext(it.getString("name")), it.getString("uri"))) }
+                        got.firstOrNull()?.let { Store.add(Past(title, false, System.currentTimeMillis(), it.getString("mime"), Items.ext(it.getString("name")), it.getString("uri"), dir = Folder.of(this, Uri.parse(it.getString("uri"))))) }
                         Notes.arrived(this, title, down.getLong("bytes"), mac.name, got.map { Uri.parse(it.getString("uri")) to it.getString("mime") })
                     }
                 } } catch (e: Slow) { throw e } catch (e: IOException) { check(); l.quiet(false); l.reason(); throw e }
@@ -224,7 +224,7 @@ class FlashService : Service() {
                 val done = Flash.preview(job, Phase.DONE)
                 Flash.live.value = done.copy(sent = done.total)
                 if (!job.test) Store.add(Past(if (job.isLink) job.text!!.trim().substringAfter("://").take(60) else job.text?.take(60) ?: job.title, true, System.currentTimeMillis(),
-                    job.ready!!.firstOrNull()?.mime ?: "text/plain", done.ext, null))
+                    job.ready!!.firstOrNull()?.mime ?: "text/plain", done.ext, null, dir = Folder.of(this, job.files.firstOrNull())))
                 buzz()
             } else if (down != null) Flash.live.value = null
         } finally {

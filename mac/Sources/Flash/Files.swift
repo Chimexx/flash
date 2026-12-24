@@ -4,11 +4,11 @@ import UniformTypeIdentifiers
 
 /// Something waiting to go to the phone.
 final class Job {
-    let id = hex(FlashCrypto.random(4)), files: [Outgoing], text: String?, title: String, ext: String, icon: NSImage?
+    let id = hex(FlashCrypto.random(4)), files: [Outgoing], text: String?, title: String, ext: String, icon: NSImage?, source: String?
     var bytes: Int64 { files.reduce(0) { $0 + $1.size } }
 
     init(text t: String) {
-        files = []; text = String(t.prefix(20_000)); icon = nil
+        files = []; text = String(t.prefix(20_000)); icon = nil; source = nil
         let link = Job.isLink(t); title = link ? "Link" : "Text"; ext = link ? "LINK" : "TEXT"
     }
     init(urls: [URL], data: [(String, Data)] = []) throws {
@@ -34,7 +34,7 @@ final class Job {
         guard !out.isEmpty else { throw Problem("There are no files to send") }
         files = out
         title = urls.count == 1 && data.isEmpty ? urls[0].lastPathComponent : Job.title(out)
-        ext = Job.ext(title); icon = urls.first.map { NSWorkspace.shared.icon(forFile: $0.path) }
+        ext = Job.ext(title); source = urls.first?.path; icon = urls.first.map { NSWorkspace.shared.icon(forFile: $0.path) }
     }
     static func isLink(_ t: String) -> Bool { t.trimmingCharacters(in: .whitespacesAndNewlines).range(of: "^https?://\\S+$", options: .regularExpression) != nil }
     static func mime(_ n: String) -> String { UTType(filenameExtension: (n as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream" }

@@ -257,7 +257,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     }
     private func finished(_ j: Job, _ rate: Int64 = 0) {
         queue.removeAll { $0 === j }; down = nil
-        store.add(Past(title: j.text.map { String($0.prefix(60)) } ?? j.title, toPhone: true, time: Date(), ext: j.ext, path: nil, link: nil))
+        store.add(Past(title: j.text.map { String($0.prefix(60)) } ?? j.title, toPhone: true, time: Date(), ext: j.ext, path: j.source, link: nil))
         done(j.text == nil ? "Saved in Downloads/Flash or Gallery" + (j.bytes > 5_000_000 && rate > 0 ? ", \(pace(rate))" : "") : "Sent")
     }
     private func received(_ raw: String) {

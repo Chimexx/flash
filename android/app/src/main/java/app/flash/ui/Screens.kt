@@ -85,7 +85,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
     else Btn("Finish", m = Modifier.fillMaxWidth(), on = done, f = next)
 }
 
-@Composable fun Home(mac: String, near: Boolean, past: List<Past>, live: Live?, pics: Map<String, ImageBitmap> = emptyMap(), settings: () -> Unit, send: () -> Unit, open: (Past) -> Unit, panel: () -> Unit) {
+@Composable fun Home(mac: String, near: Boolean, past: List<Past>, live: Live?, pics: Map<String, ImageBitmap> = emptyMap(), settings: () -> Unit, send: () -> Unit, open: (Past) -> Unit, locate: (Past) -> Unit, panel: () -> Unit) {
     val p = LocalPal.current
     LazyColumn(Modifier.fillMaxSize().background(p.bg), contentPadding = WindowInsets.systemBars.asPaddingValues().let { PaddingValues(16.dp, it.calculateTopPadding() + 20.dp, 16.dp, it.calculateBottomPadding() + 20.dp) }) {
         item { Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) { T("Flash", 32, 700); Round("Settings", settings) { Sliders() } }; Spacer(Modifier.height(16.dp)) }
@@ -109,6 +109,8 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
             Row(Modifier.fillMaxWidth().clip(sh).background(p.card).clickable(enabled = r.uri != null) { open(r) }.padding(start = 16.dp, end = 16.dp, top = if (i == 0) 16.dp else 10.dp, bottom = if (i == past.lastIndex) 16.dp else 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Thumb(if (r.link) null else r.uri?.let(Uri::parse), r.ext, 48.dp, 14.dp, bitmap = pics[r.title])
                 Column(Modifier.weight(1f)) { T(r.title, 16, 600, lines = 1); T((if (r.toMac) "To Mac, " else "From Mac, ") + ago(r.time), 14, color = p.soft) }
+                Arrow(r.toMac)
+                if (!r.link && (r.dir != null || r.uri != null)) Box(Modifier.size(44.dp).tap { locate(r) }.clip(CircleShape).background(p.fill).semantics { contentDescription = "Show ${r.title} in its folder" }, Alignment.Center) { FolderIcon() }
             }
         }
     }

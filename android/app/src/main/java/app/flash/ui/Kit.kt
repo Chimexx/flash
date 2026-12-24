@@ -37,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 val Blue = Color(0xFF1F5EFF)
+/** Sent is blue, received is orange. */
+@Composable fun way(sent: Boolean) = if (LocalPal.current.dark) (if (sent) Color(0xFF6C97FF) else Color(0xFFFF8A33)) else if (sent) Blue else Color(0xFFE8650A)
 class Pal(val bg: Color, val card: Color, val ink: Color, val soft: Color, val fill: Color, val line: Color, val glass: Color, val dark: Boolean)
 val Light = Pal(Color(0xFFF4F4F3), Color.White, Color(0xFF161616), Color(0xFF5C5C5A), Color(0x17000000), Color(0x14000000), Color(0xD1FFFFFF), false)
 val Dark = Pal(Color(0xFF0C0C0D), Color(0xFF1D1D1F), Color(0xFFF5F5F4), Color(0xFFB3B3B0), Color(0x24FFFFFF), Color(0x24FFFFFF), Color(0xCC222224), true)
@@ -76,6 +78,8 @@ private val boltP by lazy { path("M27,4 L10,27 L22,27 L19,44 L38,19 L25,19 Z") }
 @Composable private fun Strokes(s: Dp, box: Float, w: Float, color: Color, d: String) { val p = remember(d) { path(d) }
     Canvas(Modifier.size(s)) { scale(size.width / box, size.width / box, Offset.Zero) { drawPath(p, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round)) } } }
 @Composable fun Tick(s: Dp, color: Color = Color.White) = Strokes(s, 14f, 2.4f, color, "M2.5,7.5 L5.6,10.5 L11.5,4")
+@Composable fun Arrow(sent: Boolean) = Box(Modifier.semantics { contentDescription = if (sent) "Sent" else "Received" }) { Strokes(20.dp, 20f, 2.2f, way(sent), if (sent) "M10,16.5 L10,3.5 M4.5,9 L10,3.5 L15.5,9" else "M10,3.5 L10,16.5 M4.5,11 L10,16.5 L15.5,11") }
+@Composable fun FolderIcon() = Strokes(20.dp, 20f, 1.7f, LocalPal.current.ink, "M2.5,5.5 Q2.5,4 4,4 L7.6,4 L9.6,6.2 L16,6.2 Q17.5,6.2 17.5,7.7 L17.5,14.5 Q17.5,16 16,16 L4,16 Q2.5,16 2.5,14.5 Z")
 @Composable fun Back() = Strokes(20.dp, 20f, 2f, LocalPal.current.ink, "M12.5,4 L6.5,10 L12.5,16")
 @Composable fun Sliders() { val c = LocalPal.current.ink; Canvas(Modifier.size(20.dp)) { val k = size.width / 16f; val w = 1.5f * k
     fun l(a: Float, b: Float, y: Float) = drawLine(c, Offset(a * k, y * k), Offset(b * k, y * k), w, StrokeCap.Round)

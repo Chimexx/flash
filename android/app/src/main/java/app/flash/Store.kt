@@ -15,7 +15,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class Mac(val id: String, val name: String, val secret: ByteArray, val since: Long)
-data class Past(val title: String, val toMac: Boolean, val time: Long, val mime: String, val ext: String, val uri: String?, val link: Boolean = false)
+data class Past(val title: String, val toMac: Boolean, val time: Long, val mime: String, val ext: String, val uri: String?, val link: Boolean = false, val dir: String? = null)
 
 /** Pairing, settings and history. The pairing secret is encrypted with a key that never leaves the phone's secure hardware. */
 object Store {
@@ -37,7 +37,7 @@ object Store {
             Mac(j.getString("id"), j.getString("name"), crypt(Cipher.DECRYPT_MODE, b64(j.getString("secret"))), j.getLong("since"))
         }.getOrNull()
         past.value = runCatching { JSONArray(p.getString("past", "[]")).let { a -> List(a.length()) { i -> a.getJSONObject(i).run {
-            Past(getString("t"), getBoolean("up"), getLong("at"), getString("k"), getString("x"), optString("u").ifEmpty { null }, optBoolean("l")) } } } }.getOrDefault(emptyList())
+            Past(getString("t"), getBoolean("up"), getLong("at"), getString("k"), getString("x"), optString("u").ifEmpty { null }, optBoolean("l"), optString("d").ifEmpty { null }) } } } }.getOrDefault(emptyList())
     }
 
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
@@ -72,7 +72,7 @@ object Store {
 
     @Synchronized fun add(x: Past) {
         past.value = (listOf(x) + past.value).take(30)
-        p.edit().putString("past", JSONArray(past.value.map { JSONObject().put("t", it.title).put("up", it.toMac).put("at", it.time).put("k", it.mime).put("x", it.ext).put("u", it.uri ?: "").put("l", it.link) }).toString()).apply()
+        p.edit().putString("past", JSONArray(past.value.map { JSONObject().put("t", it.title).put("up", it.toMac).put("at", it.time).put("k", it.mime).put("x", it.ext).put("u", it.uri ?: "").put("l", it.link).put("d", it.dir ?: "") }).toString()).apply()
     }
     fun uri(s: String?): Uri? = s?.let(Uri::parse)
 }

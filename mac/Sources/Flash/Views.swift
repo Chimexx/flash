@@ -5,6 +5,18 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 let blue = Color(red: 31 / 255, green: 94 / 255, blue: 1)
+/// Sent is blue, received is orange. Slightly lighter in dark mode, so both stay easy to see.
+func way(_ sent: Bool, _ dark: Bool) -> Color {
+    dark ? (sent ? Color(red: 108 / 255, green: 151 / 255, blue: 1) : Color(red: 1, green: 138 / 255, blue: 51 / 255)) : (sent ? blue : Color(red: 232 / 255, green: 101 / 255, blue: 10 / 255))
+}
+private func show(_ path: String) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+struct FolderButton: View {
+    var name: String, path: String
+    var body: some View {
+        Button { show(path) } label: { Image(systemName: "folder").font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28).background(Color.primary.opacity(0.08), in: Circle()).contentShape(Circle()) }
+            .buttonStyle(.plain).help("Show in Finder").accessibilityLabel("Show \(name) in Finder")
+    }
+}
 
 /// Windows are white on macOS 26 and grey before it, so cards need a different fill to stand out.
 var cardFill: Color { if #available(macOS 26, *) { return Color(nsColor: .quaternarySystemFill) } else { return Color(nsColor: .controlBackgroundColor) } }
@@ -70,6 +82,7 @@ struct Tile: View {
 }
 
 struct PanelView: View {
+    @Environment(\.colorScheme) private var scheme
     @ObservedObject var e: Engine
     @ObservedObject var s: Store
     @Local private var over = false
@@ -140,7 +153,7 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 0) { Text(head(l)).fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Text(sub(l)).foregroundStyle(.secondary).monospacedDigit().lineLimit(2).fixedSize(horizontal: false, vertical: true) }
                 Spacer(minLength: 0)
                 switch l.phase {
-                case .done: Button("Done") { e.dismiss(); NotificationCenter.default.post(name: .hidePanel, object: nil) }.buttonStyle(Pill(hot: true, height: 28))
+                case .done: if !l.toPhone, let x = s.past.first?.path, FileManager.default.fileExists(atPath: x) { FolderButton(name: l.title, path: x) }; Button("Done") { e.dismiss(); NotificationCenter.default.post(name: .hidePanel, object: nil) }.buttonStyle(Pill(hot: true, height: 28))
                 case .askReceive, .askWifi: Button("No") { e.reply(false) }.buttonStyle(Pill(height: 28)); Button(l.phase == .askWifi ? "Continue" : "Receive") { e.reply(true) }.buttonStyle(Pill(hot: true, height: 28))
                 default: Button("Cancel") { e.cancel() }.buttonStyle(Pill(height: 28))
                 }
@@ -175,7 +188,8 @@ struct PanelView: View {
         return HStack(spacing: 11) {
             Tile(path: there ? p.path : nil, ext: p.ext)
             VStack(alignment: .leading, spacing: 0) { Text(p.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Text((p.toPhone ? "To phone, " : "From phone, ") + ago(p.time)).foregroundStyle(.secondary) }
-            Spacer(minLength: 0); Image(systemName: p.toPhone ? "arrow.up" : "arrow.down").foregroundStyle(.secondary).accessibilityLabel(p.toPhone ? "Sent" : "Received")
+            Spacer(minLength: 0); Image(systemName: p.toPhone ? "arrow.up" : "arrow.down").font(.system(size: 13, weight: .bold)).foregroundStyle(way(p.toPhone, scheme == .dark)).accessibilityLabel(p.toPhone ? "Sent" : "Received")
+            if there, let x = p.path { FolderButton(name: p.title, path: x) }
         }
         .padding(.vertical, 6).padding(.horizontal, 2).contentShape(Rectangle())
         .onTapGesture { if there, let x = p.path { NSWorkspace.shared.open(URL(fileURLWithPath: x)) } else if let l = p.link, let u = URL(string: l) { NSWorkspace.shared.open(u) } }

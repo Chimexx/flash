@@ -136,7 +136,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: Pictures of every screen, for comparing with the design: Flash --shots <folder>
 
     func shots(_ dir: String) {
-        let t: [Past] = [Past(title: "IMG_2041.jpg", toPhone: false, time: Date().addingTimeInterval(-120), ext: "JPG", path: nil, link: nil), Past(title: "Voice note.m4a", toPhone: false, time: Date().addingTimeInterval(-3700), ext: "M4A", path: nil, link: nil), Past(title: "Trip plan.pdf", toPhone: true, time: Date().addingTimeInterval(-90_000), ext: "PDF", path: nil, link: nil)]
+        let demo = NSTemporaryDirectory() + "flash-demo"; try? FileManager.default.createDirectory(atPath: demo, withIntermediateDirectories: true)
+        for n in ["IMG_2041.jpg", "Voice note.m4a", "Trip plan.pdf"] { FileManager.default.createFile(atPath: "\(demo)/\(n)", contents: Data([0])) }
+        let t: [Past] = [Past(title: "IMG_2041.jpg", toPhone: false, time: Date().addingTimeInterval(-120), ext: "JPG", path: "\(demo)/IMG_2041.jpg", link: nil), Past(title: "Voice note.m4a", toPhone: false, time: Date().addingTimeInterval(-3700), ext: "M4A", path: "\(demo)/Voice note.m4a", link: nil), Past(title: "Trip plan.pdf", toPhone: true, time: Date().addingTimeInterval(-90_000), ext: "PDF", path: "\(demo)/Trip plan.pdf", link: nil)]
         s.demo(t)
         func snap<V: View>(_ v: V, _ n: String, _ dark: Bool) {
             let glass = v is PanelView; let h = NSHostingView(rootView: v); let z = h.fittingSize
