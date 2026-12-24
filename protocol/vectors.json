@@ -1,0 +1,143 @@
+{
+ "privP": "1f2e3d4c5b6a79881122334455667788990011223344556677889900aabbccdd",
+ "privM": "0badc0de0badc0de0badc0de0badc0de0badc0de0badc0de0badc0de0badc0de",
+ "pubP": "04687b825742bd896f8e2c58ee2414cbfd59dd4bbf93dd6e057d9c5a217f61b1abd595ca6bd68aaf60c6b50d668eaf5bdb98d32acc0da517e09a23fc33ea245f4a",
+ "pubM": "04cbac37427a648d3e65d141aa143fc05c1567ee5ecc327761eda68da2018ab3f308bda6064b8ee5eb699952ef5bd39e1c1725518e7e3a88ea0463921c1dd40926",
+ "nP": "000102030405060708090a0b0c0d0e0f",
+ "nM": "6465666768696a6b6c6d6e6f70717273",
+ "commit": "09eb79165c47a8f470368d20eb9e2ccd692b325c278c8e9d3948179115827379",
+ "code": "632951",
+ "secret": "792692f8bc22027f5a5f1d9f502e422e17b6c007379c232fd3b32e9d48dbf6ee",
+ "id": "7d8cd13b1f1e9105",
+ "okPhone": "2d0310ac89d689fdf501de0770792f9774e5de2020d45637d536aca8dc1939f4",
+ "okMac": "2c00f66508dc3a264587333d1186a853ed6e796fd70e7f54a2afaf1423355eb7",
+ "sP": "101112131415161718191a1b1c1d1e1f",
+ "sM": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7",
+ "authMac": "a8aa22a23b7787a4f38895d8ed29e855b336258bbddaa69bc235df1abcaca03d",
+ "authPhone": "7267d854cf5acb9e01aa71e66b7768e7b48fd1d28e48818fcd4f9657af2bcacb",
+ "keys": {
+  "ble p2m": "0f03ce5f142f4c7aa0c195620bf16ce1cfab6bb2121ca7cf26e6c168fdac3016",
+  "ble m2p": "7acd8d80e1222eec8096c29f94f25745474c8a5d53f42a56e19a300f174ab02f",
+  "tcp p2m": "a4783d55f8977ca27784c4023205fb1bbfed3505e9ba30ac46dd844f94e92c24",
+  "tcp m2p": "88c8a6ed35beb4f0f3c14d28ce9ed9d3cfe1798a0a07edeb130c8a360bb440a9"
+ },
+ "sealed": [
+  "fd48e532b32704caf3639b5b501b907b66c1bc86da",
+  "9e3fb3f25c3d5a2f0835966768cb3cc7",
+  "649db3acfd24450c2c220efe4fa5318dfd83344e42f86e6e96609d"
+ ],
+ "sealedPlain": [
+  "hello",
+  "",
+  "{\"op\":\"hi\"}"
+ ],
+ "paths": [
+  [
+   "photo.jpg",
+   "photo.jpg"
+  ],
+  [
+   "../../etc/passwd",
+   "etc/passwd"
+  ],
+  [
+   "/abs/x.txt",
+   "abs/x.txt"
+  ],
+  [
+   "Trip/day 1/a.jpg",
+   "Trip/day 1/a.jpg"
+  ],
+  [
+   "a\\b:c.txt",
+   "a_b_c.txt"
+  ],
+  [
+   ".zshrc",
+   "_.zshrc"
+  ],
+  [
+   "...",
+   "file"
+  ],
+  [
+   "",
+   "file"
+  ],
+  [
+   "a//b/./c",
+   "a/b/c"
+  ],
+  [
+   "Cafe\u0301.txt",
+   "Caf\u00e9.txt"
+  ],
+  [
+   "emoji \ud83d\ude00.png",
+   "emoji \ud83d\ude00.png"
+  ],
+  [
+   "name. ",
+   "name"
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.jpeg",
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.jpeg"
+  ],
+  [
+   "bad\u0007bell.txt",
+   "bad_bell.txt"
+  ],
+  [
+   "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9.md",
+   "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9.md"
+  ],
+  [
+   "CON?.txt",
+   "CON_.txt"
+  ]
+ ],
+ "unique": [
+  [
+   "a.jpg",
+   [],
+   "a.jpg"
+  ],
+  [
+   "a.jpg",
+   [
+    "a.jpg"
+   ],
+   "a (2).jpg"
+  ],
+  [
+   "a.jpg",
+   [
+    "a.jpg",
+    "a (2).jpg"
+   ],
+   "a (3).jpg"
+  ],
+  [
+   "Trip",
+   [
+    "Trip"
+   ],
+   "Trip (2)"
+  ],
+  [
+   ".x",
+   [
+    ".x"
+   ],
+   ".x (2)"
+  ],
+  [
+   "a.tar.gz",
+   [
+    "a.tar.gz"
+   ],
+   "a.tar (2).gz"
+  ]
+ ]
+}

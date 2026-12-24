@@ -1,0 +1,20 @@
+# Flash protocol, version 1
+
+The Mac is always the Bluetooth LE peripheral and the TCP listener. The phone is always the central and always dials.
+
+**Bluetooth messages.** Split into chunks: one byte (1 = last chunk, 0 = more follow), then data. A joined message is
+`P` + JSON (plain, only for pairing and hello), or `E` + 8 byte counter + AES-256-GCM ciphertext and tag.
+GCM nonce = 4 zero bytes + the counter. Counters start at 0 and must go up by one.
+
+**Pairing.** Phone sends `commit = SHA256(pkP || nP)`. Mac sends `pkM, nM`. Phone reveals `pkP, nP`.
+Code = first 4 bytes of `SHA256("flash code" || pkP || pkM || nP || nM)`, top bit cleared, mod 1,000,000.
+Secret = HKDF-SHA256(ECDH P-256, salt `nP || nM`, info `flash pair v1`). Each side sends
+`HMAC(secret, "phone ok" | "mac ok")` after its user confirms. Keys are 65 byte uncompressed points, nonces 16 bytes.
+
+**Session.** Phone: `hello {id, n}`. Mac: `hello {n, mac = HMAC(secret, "mac" || nP || nM)}`.
+Phone: `auth {mac = HMAC(secret, "phone" || nP || nM)}`. Keys = HKDF(secret, salt `nP || nM`, info) with info
+`ble p2m`, `ble m2p`, `tcp p2m`, `tcp m2p`. Id = first 8 bytes of `SHA256("flash id" || secret)`, hex.
+
+**TCP.** Records: 4 byte big endian length, then AES-256-GCM of (type byte + data). Types: `J` JSON, `D` file data.
+Sender `begin {x, n, bytes, fp}`; receiver `from {i, off}`; for each file `f {i, p, s, m, k, a}` (index, path, size, modified ms, type, total bytes sent before it) and its data; `end`; receiver `ok`.
+The phone's files go first, then the Mac's.

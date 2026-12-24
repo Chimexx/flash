@@ -1,0 +1,11 @@
+name: Shared core checks
+on:
+  push: { paths: ["mac/Sources/FlashCore/**", "mac/Sources/FlashChecks/**", "mac/Package.swift", "protocol/**", ".github/workflows/core.yml"] }
+permissions: { contents: read }
+jobs:
+  swift:
+    runs-on: ubuntu-latest
+    container: swift:6.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd mac && swift run FlashChecks ../protocol/vectors.json
