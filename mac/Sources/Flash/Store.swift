@@ -46,6 +46,7 @@ final class Store: ObservableObject {
     func add(_ p: Past) { past = Array(([p] + past).prefix(30)); d.set(try? JSONEncoder().encode(past), forKey: "past") }
 }
 
+func pace(_ b: Int64) -> String { b >= 100_000 && b < 10_000_000 ? String(format: "%.1f MB/s", Double(b) / 1e6) : size(b) + "/s" }
 func size(_ b: Int64) -> String {
     let x = Double(b)
     if b >= 1_000_000_000 { return String(format: "%.1f GB", x / 1e9) }

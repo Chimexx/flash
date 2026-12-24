@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 enum class Phase { FINDING, CONNECTING, MOVING, DONE, FAILED, WAITING, ASKING }
-data class Live(val toMac: Boolean, val title: String, val phase: Phase, val sent: Long = 0, val total: Long = 0, val left: Int? = null,
+data class Live(val toMac: Boolean, val title: String, val phase: Phase, val sent: Long = 0, val total: Long = 0, val left: Int? = null, val speed: Long = 0,
                 val thumbs: List<Uri> = emptyList(), val ext: String = "FILE", val trouble: Trouble.Kind? = null, val detail: String = "", val test: Boolean = false)
 
 /** What the screens show, and what is waiting to go. */
@@ -91,6 +91,7 @@ class FlashService : Service() {
             .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, SendActivity::class.java).setAction("show").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
         if (l == null) return b.setContentTitle(if (running) "Connecting to your Mac" else "Ready to receive").build()
         b.setContentTitle(if (l.toMac) "${l.title} to ${Store.mac.value?.name ?: "Mac"}" else "${l.title} from ${Store.mac.value?.name ?: "Mac"}")
+        if (l.phase == Phase.MOVING) b.setContentText(Words.moving(l)) else if (l.detail.isNotEmpty()) b.setContentText(l.detail)
         b.setProgress(100, if (l.total > 0) (l.sent * 100 / l.total).toInt() else 0, l.phase != Phase.MOVING)
         return b.addAction(Notification.Action.Builder(null, "Cancel", ActionReceiver.pending(this, "cancel", null)).build()).build()
     }
@@ -117,9 +118,9 @@ class FlashService : Service() {
     /** One connection, with up to two automatic retries that carry on from where the last one stopped. Returns false to stop the queue. */
     private fun attempt(job: Job?, dev: BluetoothDevice?): Boolean {
         val mac = Store.mac.value ?: run { fail(job, Trouble(Trouble.Kind.NOT_PAIRED)); return false }
-        var n = 0
+        var n = 0; var d = dev; route = if (noDirect != 0L && SystemClock.elapsedRealtime() - noDirect < 600_000) Route.SHARED else Route.ANY; accepted = false; seen = null
         while (true) try {
-            session(mac, job, dev)
+            session(mac, job, d)
             if (job != null) { Flash.queue.remove(job); Items.forget(this, job) }
             return true
         } catch (e: Exception) {
@@ -127,8 +128,16 @@ class FlashService : Service() {
                 if (job != null) { Flash.queue.remove(job); Items.forget(this, job) }
                 Flash.live.value = null; return Flash.queue.isNotEmpty()
             }
+            if (e is Slow) {
+                android.util.Log.i("Flash", "shared Wi-Fi gives ${e.rate} bytes/s, moving to a direct link")
+                Flash.live.update { it?.copy(phase = Phase.CONNECTING, detail = "Your Wi-Fi is slow, switching to a faster link") }
+                route = Route.DIRECT; d = seen; Thread.sleep(300); continue
+            }
+            d = dev
             val t = e as? Trouble ?: Trouble(if (e is IOException) Trouble.Kind.LOST else Trouble.Kind.OTHER, e.message ?: e.toString())
             android.util.Log.w("Flash", "attempt ${n + 1}: ${t.message}", e)
+            // A direct link was only a way to go faster. Without it, the shared Wi-Fi still works.
+            if (route == Route.DIRECT && !moving) { route = Route.SHARED; noDirect = SystemClock.elapsedRealtime(); Flash.live.update { it?.copy(phase = Phase.CONNECTING, detail = "") }; Thread.sleep(1500); continue }
             if (t.kind == Trouble.Kind.LOST && n++ < 2) { Flash.live.update { it?.copy(phase = Phase.CONNECTING) }; Thread.sleep(1500); continue }
             fail(job, t); return false
         }
@@ -141,24 +150,37 @@ class FlashService : Service() {
     }
     private fun check() { if (stopping) throw Cancelled() }
 
+    /** ANY starts on a Wi-Fi both already use, and leaves it if it turns out slow. */
+    private enum class Route { ANY, DIRECT, SHARED }
+    private var route = Route.ANY
+    private var seen: BluetoothDevice? = null
+    /** Got as far as moving data in this session. */
+    private var moving = false
+    private var accepted = false
+    /** When a direct link last failed, so it is not tried again for every file. */
+    private var noDirect = 0L
+    /** The Mac's address on a Wi-Fi that was slow, its speed, and when. Saves trying it again for each file. */
+    private var slow: Triple<String, Long, Long>? = null
+
     private fun session(mac: Mac, job: Job?, dev: BluetoothDevice?) {
-        if (job != null) { Flash.live.value = Flash.preview(job, Phase.FINDING); Items.prepare(this, job); Flash.live.value = Flash.preview(job, Phase.FINDING) }
+        if (job != null) { Flash.live.value = Flash.preview(job, Phase.FINDING); Items.prepare(this, job); Flash.live.value = Flash.preview(job, Phase.FINDING).copy(detail = if (route == Route.DIRECT) "Your Wi-Fi is slow, switching to a faster link" else "") }
+        moving = false
         nm.notify(1, ongoing())
         val l = Link(this); link = l; check()
         var net: Direct? = null; var joined = false
         try {
-            if (dev != null) l.connect(dev) else { var n = 0; while (true) try { l.connect(l.find(12)); break } catch (e: Trouble) { if (e.kind != Trouble.Kind.NOT_FOUND || l.missed || ++n > 2) throw e } }; check()
+            if (dev != null) { seen = dev; l.connect(dev) } else { var n = 0; while (true) try { l.find(12).let { seen = it; l.connect(it) }; break } catch (e: Trouble) { if (e.kind != Trouble.Kind.NOT_FOUND || l.missed || ++n > 2) throw e } }; check()
             if (job != null) Flash.live.update { it?.copy(phase = Phase.CONNECTING) }
-            val keys = l.hello(mac); Flash.nearby.value = System.currentTimeMillis(); if (dev != null) Store.woke()
+            val keys = l.hello(mac); Flash.nearby.value = System.currentTimeMillis(); if (dev != null && route != Route.DIRECT) Store.woke()
             val up = job?.let { j -> JSONObject().put("x", j.id).put("title", j.title).put("bytes", j.bytes).put("n", j.ready!!.size).apply { j.text?.let { put("text", it.take(20_000)) } } }
             l.send(JSONObject().put("op", "hi").put("name", phoneName(this)).put("up", up ?: JSONObject.NULL))
             val st = l.await(10, "state")
             if (job != null && st.optBoolean("ask")) { Flash.live.update { it?.copy(phase = Phase.ASKING) }; l.await(90, "yes"); Flash.live.update { it?.copy(phase = Phase.CONNECTING) } }
             var down = st.optJSONObject("down")
-            if (down != null && Store.ask.value) {
+            if (down != null && Store.ask.value && !accepted) {
                 answers.clear(); Notes.ask(this, down.getString("title"), mac.name)
                 val ok = answers.poll(90, TimeUnit.SECONDS) == true; Notes.clearAsk(this); check()
-                if (!ok) { l.send(JSONObject().put("op", "refuse")); down = null }
+                if (!ok) { l.send(JSONObject().put("op", "refuse")); down = null } else accepted = true
             }
             down?.optString("text")?.takeIf { it.isNotEmpty() }?.let { t -> Notes.text(this, t, mac.name); val link = Regex("https?://\\S+").matches(t.trim())
                 Store.add(Past(if (link) t.trim().substringAfter("://").take(60) else t.take(60), false, System.currentTimeMillis(), "text/plain", if (link) "LINK" else "TEXT", if (link) t.trim() else null, link)); l.send(JSONObject().put("op", "got")); down = null }
@@ -167,26 +189,35 @@ class FlashService : Service() {
                 l.send(JSONObject().put("op", "go").put("up", files).put("down", down != null))
                 if (job == null) Flash.live.value = Live(false, down!!.getString("title"), Phase.CONNECTING, 0, down.getLong("bytes"), ext = Items.ext(down.getString("title")))
                 val port = st.getInt("port")
-                val s = near(st.optString("ips").split(','), port) ?: run {
+                val ips = st.optString("ips"); val big = (if (files) job!!.bytes else 0L) + (down?.getLong("bytes") ?: 0L)
+                val known = slow?.takeIf { it.first == ips && SystemClock.elapsedRealtime() - it.third < 1_800_000 && Speed.worthMoving(it.second, big) }
+                if (known != null && route == Route.ANY) route = Route.DIRECT
+                var how = "shared Wi-Fi"
+                val s = (if (route == Route.DIRECT) null else near(ips.split(','), port)) ?: run {
                     check(); net = Direct(this)
                     val name = "DIRECT-FL-" + Crypto.hex(Crypto.random(3)); val pass = Crypto.hex(Crypto.random(12))
-                    net!!.open(name, pass); check(); joined = true
+                    how = "direct, " + if (net!!.open(name, pass) >= 4900) "5 GHz" else "2.4 GHz"; check(); joined = true
                     l.send(JSONObject().put("op", "join").put("ssid", name).put("pass", pass))
                     dial(null, l.await(150, "joined").getString("ip"), port, 8000) ?: throw Trouble(Trouble.Kind.LOST, "Mac joined but did not answer")
                 }
-                socket = s
+                socket = s; moving = true
+                // Bluetooth shares the radio, so it steps back while files move.
+                l.quiet(true)
+                val may = how == "shared Wi-Fi" && route == Route.ANY
+                fun leave(rate: Long): Nothing { slow = Triple(ips, rate, SystemClock.elapsedRealtime()); s.setSoLinger(true, 0); throw Slow(rate) }
                 try { s.use {
                     s.soTimeout = 30_000; s.tcpNoDelay = true
                     val r = Records(s.getInputStream(), s.getOutputStream(), keys.key("tcp p2m"), keys.key("tcp m2p"))
-                    if (files) { val m = Meter(true); Transfer.send(r, job!!.id, job.ready!!, { stopping }) { n, _ -> m.at(n) } }
+                    if (files) { val m = Meter(job!!.bytes, if (may) ::leave else null); Transfer.send(r, job.id, job.ready!!, { stopping }) { n, _ -> m.at(n) }; m.end(how) }
                     if (down != null) {
                         Flash.live.value = Live(false, down.getString("title"), Phase.MOVING, 0, down.getLong("bytes"), ext = Items.ext(down.getString("title")))
-                        val box = Saver(this); val m = Meter(false); Transfer.receive(r, box, { stopping }) { n, _ -> m.at(n) }
+                        val box = Saver(this); val m = Meter(down.getLong("bytes"), if (may && !files) ::leave else null); Transfer.receive(r, box, { stopping }) { n, _ -> m.at(n) }; m.end(how)
                         val got = box.saved; val title = down.getString("title")
                         got.firstOrNull()?.let { Store.add(Past(title, false, System.currentTimeMillis(), it.getString("mime"), Items.ext(it.getString("name")), it.getString("uri"))) }
                         Notes.arrived(this, title, down.getLong("bytes"), mac.name, got.map { Uri.parse(it.getString("uri")) to it.getString("mime") })
                     }
-                } } catch (e: IOException) { check(); l.reason(); throw e }
+                } } catch (e: Slow) { throw e } catch (e: IOException) { check(); l.quiet(false); l.reason(); throw e }
+                l.quiet(false)
             }
             if (job != null) {
                 if (!files) l.await(10, "got")
@@ -219,18 +250,24 @@ class FlashService : Service() {
         return null
     }
 
-    /** Smooths the numbers so the time left does not jump around. */
-    private inner class Meter(val toMac: Boolean) {
-        private var shown = 0L; private var noted = 0L; private val t0 = SystemClock.elapsedRealtime(); private var first = -1L
+    /** Works out speed and time left. [leave] is called when the shared Wi-Fi is too slow to stay on. */
+    private inner class Meter(val total: Long, val leave: ((Long) -> Nothing)?) {
+        private var shown = 0L; private var noted = 0L; private var t0 = 0L; private var first = -1L; private var last = 0L; private val speed = Speed()
         fun at(n: Long) {
-            val now = SystemClock.elapsedRealtime(); if (first < 0) first = n
-            val total = Flash.live.value?.total ?: 0
+            val now = SystemClock.elapsedRealtime(); if (first < 0) { first = n; t0 = now }
+            last = n
             if (now - shown < 50 && n < total) return
             shown = now
-            val rate = if (now - t0 > 700) (n - first) * 1000.0 / (now - t0) else 0.0
-            val left = if (rate > 0) Math.ceil((total - n) / rate).toInt() else null
-            Flash.live.update { it?.copy(phase = Phase.MOVING, sent = n, left = left) }
+            val rate = speed.at(now, n)
+            // The first second mostly fills buffers, so wait for a fair picture.
+            if (leave != null && now - t0 in 2500..8000 && Speed.worthMoving(rate, total - n)) leave.invoke(rate)
+            val left = if (rate > 0) Math.ceil((total - n).toDouble() / rate).toInt() else null
+            Flash.live.update { it?.copy(phase = Phase.MOVING, sent = n, left = left, speed = rate, detail = "") }
             if (now - noted > 700) { noted = now; nm.notify(1, ongoing()) }
+        }
+        fun end(how: String) {
+            val ms = SystemClock.elapsedRealtime() - t0
+            if (last - first > 1_000_000 && ms > 0) Store.speed("${pace((last - first) * 1000 / ms)}, $how")
         }
     }
     private fun buzz() { getSystemService(VibratorManager::class.java).defaultVibrator.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)) }

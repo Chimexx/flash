@@ -121,6 +121,23 @@ class CoreTest {
         f.forEach { assertArrayEquals(it.first.second, box.done[it.first.first]) }
     }
 
+    @Test fun speedFollowsTheLink() {
+        val s = Speed(); assertEquals(0L, s.at(0, 0)); assertEquals(0L, s.at(300, 9_000_000))
+        var n = 9_000_000L; var r = 0L
+        for (t in 400L..6000L step 100) { n += 80_000; r = s.at(t, n) }
+        assertTrue(r in 780_000..820_000)
+        assertTrue(Speed.worthMoving(r, 200_000_000)); assertTrue(!Speed.worthMoving(r, 5_000_000)); assertTrue(!Speed.worthMoving(30_000_000, 5_000_000_000))
+    }
+    /** Encryption and framing must never be what limits a transfer. */
+    @Test fun codeIsFasterThanWifi() {
+        val z = 200_000_000; val f = Outgoing("big", z.toLong(), 0, "") { object : InputStream() { override fun read() = 0; override fun read(b: ByteArray, o: Int, l: Int) = l } }
+        val sink = object : Inbox { override fun begin(id: String, print: String, count: Int, bytes: Long) = 0 to 0L
+            override fun open(index: Int, path: String, size: Long, modified: Long, mime: String, offset: Long) = object : OutputStream() { override fun write(b: Int) {}; override fun write(b: ByteArray, o: Int, l: Int) {} }
+            override fun finish(index: Int) {}; override fun end() {} }
+        val t = System.nanoTime(); val (a, b) = run({ r, _ -> Transfer.send(r, "t", listOf(f)) { _, _ -> } }, { r, _ -> Transfer.receive(r, sink) { _, _ -> } })
+        assertNull(a); assertNull(b); val mb = z / ((System.nanoTime() - t) / 1e3); println("CODE SPEED %.0f MB/s".format(mb)); assertTrue(mb > 40)
+    }
+
     @Test fun cancelReachesTheOtherSide() {
         val f = files("big" to 5_000_000); var n = 0L
         val (a, b) = run({ r, _ -> Transfer.send(r, "t", f.map { it.second }, { n > 1_000_000 }) { x, _ -> n = x } }, { r, _ -> Transfer.receive(r, Mem()) { _, _ -> } })

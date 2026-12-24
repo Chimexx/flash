@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         for d in [false, true] {
             e.live = nil; snap(PanelView(e: e, s: s), "panel", d)
-            e.live = Live(toPhone: true, title: "Budget.xlsx", ext: "XLSX", phase: .moving, sent: 13_200_000, total: 24_000_000, left: 1); snap(PanelView(e: e, s: s), "sending", d)
+            e.live = Live(toPhone: true, title: "Budget.xlsx", ext: "XLSX", phase: .moving, sent: 13_200_000, total: 24_000_000, left: 1, speed: 24_000_000); snap(PanelView(e: e, s: s), "sending", d)
             e.live = Live(toPhone: false, title: "3 photos", ext: "JPG", phase: .done, total: 24, note: "Saved in Downloads"); snap(PanelView(e: e, s: s), "done", d)
             e.live = Live(toPhone: true, title: "Budget.xlsx", ext: "XLSX", phase: .failed, note: "Your phone did not answer. Unlock it, keep it close, then try again."); snap(PanelView(e: e, s: s), "failed", d)
             e.pairing = .none; snap(SetupView(e: e, w: e.wifi) {}, "setup", d); e.pairing = .digits("482913", "S21+"); snap(SetupView(e: e, w: e.wifi) {}, "digits", d); e.pairing = .done; snap(SetupView(e: e, w: e.wifi) {}, "paired", d)

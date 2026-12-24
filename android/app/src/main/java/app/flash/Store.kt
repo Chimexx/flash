@@ -27,10 +27,11 @@ object Store {
     val ask = MutableStateFlow(false)
     val always = MutableStateFlow(false)
     val lastWake = MutableStateFlow(0L)
+    val lastSpeed = MutableStateFlow("")
 
     fun init(ctx: Context) {
         c = ctx.applicationContext
-        theme.value = p.getInt("theme", 0); ask.value = p.getBoolean("ask", false); always.value = p.getBoolean("always", false); lastWake.value = p.getLong("wake", 0)
+        theme.value = p.getInt("theme", 0); ask.value = p.getBoolean("ask", false); always.value = p.getBoolean("always", false); lastWake.value = p.getLong("wake", 0); lastSpeed.value = p.getString("speed", "") ?: ""
         mac.value = runCatching {
             val j = JSONObject(p.getString("mac", null)!!)
             Mac(j.getString("id"), j.getString("name"), crypt(Cipher.DECRYPT_MODE, b64(j.getString("secret"))), j.getLong("since"))
@@ -64,6 +65,7 @@ object Store {
     fun theme(v: Int) { theme.value = v; p.edit().putInt("theme", v).apply() }
     fun ask(v: Boolean) { ask.value = v; p.edit().putBoolean("ask", v).apply() }
     fun always(v: Boolean) { always.value = v; p.edit().putBoolean("always", v).apply() }
+    fun speed(v: String) { lastSpeed.value = v; p.edit().putString("speed", v).apply() }
     fun woke() { lastWake.value = System.currentTimeMillis(); p.edit().putLong("wake", lastWake.value).apply() }
     fun partial(): JSONObject? = p.getString("partial", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     fun partial(j: JSONObject?) { p.edit().apply { if (j == null) remove("partial") else putString("partial", j.toString()) }.commit() }

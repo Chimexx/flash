@@ -47,10 +47,10 @@ import app.flash.*
     val trouble = if (l.phase == Phase.FAILED) Words.trouble(l) else null
     val head = trouble?.first ?: when (l.phase) { Phase.DONE -> if (l.toMac) "On your Mac" else "On your phone"; Phase.WAITING -> "Waiting for your Mac"; else -> if (l.toMac) "${l.title} to $mac" else "${l.title} from $mac" }
     val sub = trouble?.second ?: when (l.phase) {
-        Phase.FINDING -> "Looking for your Mac"; Phase.CONNECTING -> "Connecting"; Phase.ASKING -> "Accept it on your Mac"
+        Phase.FINDING -> l.detail.ifEmpty { "Looking for your Mac" }; Phase.CONNECTING -> l.detail.ifEmpty { "Connecting" }; Phase.ASKING -> "Accept it on your Mac"
         Phase.WAITING -> "${l.title} will send when it wakes, for the next 10 minutes. You can close this."
         Phase.DONE -> if (l.total > 0) "${size(l.total)}, saved in Downloads" else "Sent"
-        else -> "${size(l.sent)} of ${size(l.total)}" + (l.left?.let { ", " + if (it >= 90) "${(it + 30) / 60} min left" else "$it s left" } ?: "")
+        else -> Words.moving(l)
     }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 16.dp), Arrangement.spacedBy(18.dp)) {
         Journey(l, thumbs)

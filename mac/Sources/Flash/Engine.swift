@@ -14,7 +14,7 @@ private let EVT = CBUUID(string: "F1A50014-5C0E-4B7A-9E55-0F1A5B000002")
 enum Phase { case looking, connecting, moving, done, failed, askReceive, askWifi }
 struct Live {
     var toPhone: Bool, title: String, ext: String, phase: Phase
-    var sent: Int64 = 0, total: Int64 = 0, left: Int?, note = "", icon: NSImage?, viaPhone = false
+    var sent: Int64 = 0, total: Int64 = 0, left: Int?, speed: Int64 = 0, note = "", icon: NSImage?, viaPhone = false
     var part: Double { phase == .done ? 1 : total > 0 ? min(1, Double(sent) / Double(total)) : 0 }
 }
 enum Pairing: Equatable { case none, digits(String, String), waiting(String, String), done, failed(String) }
@@ -36,6 +36,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     private var evt: CBMutableCharacteristic!
     private var out: [Data] = [], join = Joiner(), env = Envelope()
     private var central: CBCentral?
+    private var accepted: String?
     private var listener: Listener?
     private let work = DispatchQueue(label: "flash.work")
     private var queue: [Job] = [], wakeTimer: Timer?, clear: Timer?, activity: NSObjectProtocol?
@@ -155,13 +156,14 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
             up = m.object("up"); down = queue.first
             let bytes = up?.number("bytes") ?? 0
             if up != nil, let free = try? store.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage, free > 0, bytes > free - 200_000_000 { tell(["ev": "no", "kind": "MAC_FULL"]); return }
-            let ask = store.ask && up != nil
+            // A transfer that changes route or reconnects was already accepted.
+            let ask = store.ask && up != nil && (accepted == nil || accepted != up?.text("x"))
             var s: JSON = ["ev": "state", "name": name, "ips": Wifi.addresses("en").prefix(4).joined(separator: ","), "port": listener?.port ?? 0, "ask": ask]
             if let j = down { var x: JSON = ["title": j.title, "bytes": j.bytes, "n": j.files.count]; if let t = j.text { x["text"] = t }; s["down"] = x }
             tell(s)
             if let u = up { show(false, u.text("title") ?? "Files", bytes, ask ? .askReceive : .connecting) } else if let j = down { show(true, j) }
             let go = { [self] in if let t = up?.text("text") { received(t); tell(["ev": "got"]) } }
-            if ask { question { [self] ok in if ok { live?.phase = .connecting; tell(["ev": "yes"]); go() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { go() }
+            if ask { question { [self] ok in if ok { accepted = up?.text("x"); live?.phase = .connecting; tell(["ev": "yes"]); go() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { go() }
         case "got": if let j = down { finished(j) }
         case "refuse": if let j = down { queue.removeAll { $0 === j }; down = nil; fail("Not accepted on your phone") }
         case "go":
@@ -195,18 +197,20 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         var t: (Data, Data, Bool, Job?)?
         for _ in 0..<30 { lock.lock(); t = tcp; tcp = nil; if t != nil { socket = s }; lock.unlock(); if t != nil { break }; usleep(100_000) }
         guard let (o, i, isUp, job) = t else { s.stop(); return }
+        // Bluetooth shares the radio, so it steps back while files move.
+        DispatchQueue.main.async { [self] in if let c = central { pm?.setDesiredConnectionLatency(.high, for: c) } }
         let r = Records(s, out: o, in: i)
         do {
             if isUp {
                 let box = Saver(DispatchQueue.main.sync { store.folder }); let m = Meter(self)
                 try Transfer.receive(r, into: box, stop: { self.stopping }) { n, _ in m.at(n) }
-                DispatchQueue.main.async { self.arrived(box) }
+                DispatchQueue.main.async { self.arrived(box, m.average) }
             }
             if let j = job {
                 DispatchQueue.main.sync { show(true, j); live?.viaPhone = joined }
                 let m = Meter(self)
                 try Transfer.send(r, id: j.id, files: j.files, stop: { self.stopping }) { n, _ in m.at(n) }
-                DispatchQueue.main.async { self.finished(j) }
+                DispatchQueue.main.async { self.finished(j, m.average) }
             }
         } catch {
             s.stop(); let e = error
@@ -226,13 +230,17 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         }
     }
     private final class Meter {
-        weak var e: Engine?; var shown = 0.0, first: Int64 = -1; let t0 = ProcessInfo.processInfo.systemUptime
+        weak var e: Engine?; var shown = 0.0, first: Int64 = -1, last: Int64 = 0, t0 = 0.0, seen: [(Double, Int64)] = []
         init(_ e: Engine) { self.e = e }
+        var average: Int64 { let t = ProcessInfo.processInfo.systemUptime - t0; return first >= 0 && t > 0 ? Int64(Double(last - first) / t) : 0 }
         func at(_ n: Int64) {
-            let now = ProcessInfo.processInfo.systemUptime; if first < 0 { first = n }
+            let now = ProcessInfo.processInfo.systemUptime; if first < 0 { first = n; t0 = now }
+            last = n
             guard now - shown > 0.05 else { return }; shown = now
-            let rate = now - t0 > 0.7 ? Double(n - first) / (now - t0) : 0
-            DispatchQueue.main.async { [weak e] in guard var l = e?.live, l.phase != .done else { return }; l.phase = .moving; l.sent = n; l.left = rate > 0 ? Int((Double(l.total - n) / rate).rounded(.up)) : nil; e?.live = l }
+            // Speed over the last three seconds.
+            seen.append((now, n)); while seen.count > 2, now - seen[0].0 > 3 { seen.removeFirst() }
+            let t = now - seen[0].0, rate = t > 0.5 ? Double(n - seen[0].1) / t : 0
+            DispatchQueue.main.async { [weak e] in guard var l = e?.live, l.phase != .done else { return }; l.phase = .moving; l.sent = n; l.speed = Int64(rate); l.left = rate > 0 ? Int(min(Double(l.total - n) / rate, 1e6).rounded(.up)) : nil; e?.live = l }
         }
     }
 
@@ -241,16 +249,16 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     private func done(_ note: String) { live?.phase = .done; live?.note = note; clear?.invalidate(); clear = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in if self?.live?.phase == .done { self?.live = nil } } }
     func fail(_ why: String) { if live == nil { return }; live?.phase = .failed; live?.note = why }
 
-    private func arrived(_ b: Saver) {
+    private func arrived(_ b: Saver, _ rate: Int64) {
         let t = live?.title ?? "Files", n = live?.total ?? 0
         store.add(Past(title: t, toPhone: false, time: Date(), ext: Job.ext(b.saved.first?.lastPathComponent ?? ""), path: b.top?.path, link: nil))
-        done("Saved in \(store.folder.lastPathComponent)")
+        done("Saved in \(store.folder.lastPathComponent)" + (n > 5_000_000 && rate > 0 ? ", \(pace(rate))" : ""))
         notify(t.contains(" ") && b.saved.count > 1 ? "\(t) arrived" : t, "From \(store.phone?.name ?? "your phone"), \(size(n))", ["path": b.top?.path ?? ""])
     }
-    private func finished(_ j: Job) {
+    private func finished(_ j: Job, _ rate: Int64 = 0) {
         queue.removeAll { $0 === j }; down = nil
         store.add(Past(title: j.text.map { String($0.prefix(60)) } ?? j.title, toPhone: true, time: Date(), ext: j.ext, path: nil, link: nil))
-        done(j.text == nil ? "Saved in Downloads/Flash or Gallery" : "Sent")
+        done(j.text == nil ? "Saved in Downloads/Flash or Gallery" + (j.bytes > 5_000_000 && rate > 0 ? ", \(pace(rate))" : "") : "Sent")
     }
     private func received(_ raw: String) {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines), from = store.phone?.name ?? "your phone"

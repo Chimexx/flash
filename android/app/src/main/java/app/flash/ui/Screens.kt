@@ -100,7 +100,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
             Spacer(Modifier.height(16.dp))
         }
         if (live != null) item { Column(Modifier.fillMaxWidth().tap(f = panel).clip(RoundedCornerShape(28.dp)).background(p.card).padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Journey(live); T(if (live.phase == Phase.FAILED) Words.trouble(live).first else live.title, 16, 600, lines = 1); T(when (live.phase) { Phase.FAILED -> "Tap to fix"; Phase.DONE -> "Done"; Phase.MOVING -> "${size(live.sent)} of ${size(live.total)}"; Phase.WAITING -> "Waiting for your Mac"; else -> "Connecting" }, 14, color = p.soft, tab = true)
+            Journey(live); T(if (live.phase == Phase.FAILED) Words.trouble(live).first else live.title, 16, 600, lines = 1); T(when (live.phase) { Phase.FAILED -> "Tap to fix"; Phase.DONE -> "Done"; Phase.MOVING -> Words.moving(live); Phase.WAITING -> "Waiting for your Mac"; else -> "Connecting" }, 14, color = p.soft, tab = true)
         }; Spacer(Modifier.height(16.dp)) }
         item { T("Recent", 18, 700, m = Modifier.padding(start = 6.dp, top = 6.dp)); Spacer(Modifier.height(16.dp)) }
         if (past.isEmpty()) item { T("Files you send and receive will show here. In any app, tap Share, then $mac.", 16, color = p.soft, m = Modifier.padding(horizontal = 6.dp)) }
@@ -123,7 +123,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
     Box(Modifier.size(56.dp, 34.dp).semantics { contentDescription = name; stateDescription = if (on) "On" else "Off" }.tap(Role.Switch) { f(!on) }.clip(CircleShape).background(if (on) Blue else LocalPal.current.fill).padding(3.dp)) {
         Box(Modifier.offset((22 * x).dp).size(28.dp).shadow(2.dp, CircleShape).background(Color.White, CircleShape)) }
 }
-@Composable fun Settings(mac: String, since: String, ask: Boolean, always: Boolean, theme: Int, version: String, woke: String, back: () -> Unit, unpair: () -> Unit, setAsk: (Boolean) -> Unit, setAlways: (Boolean) -> Unit, setTheme: (Int) -> Unit) {
+@Composable fun Settings(mac: String, since: String, ask: Boolean, always: Boolean, theme: Int, version: String, woke: String, speed: String, back: () -> Unit, unpair: () -> Unit, setAsk: (Boolean) -> Unit, setAlways: (Boolean) -> Unit, setTheme: (Int) -> Unit) {
     val p = LocalPal.current; var sure by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(p.bg).verticalScroll(rememberScrollState()).systemBarsPadding().padding(horizontal = 16.dp, vertical = 20.dp), Arrangement.spacedBy(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) { Round("Back", back) { Back() }; T("Settings", 26, 700) }
@@ -138,6 +138,6 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
                 Box(Modifier.weight(1f).height(44.dp).tap(Role.Tab) { setTheme(i) }.clip(CircleShape).background(if (theme == i) Blue else Color.Transparent), Alignment.Center) { T(n, 15, 600, if (theme == i) Color.White else p.ink) } } }
         } }
         Card { Row2("Stay ready all the time", "Turn on if files from your Mac arrive late. Shows a quiet notification.") { Switch("Stay ready all the time", always, setAlways) }; Line()
-            Row2("Receive while closed", woke); Line(); Row2("Flash $version", "Developer: Chimezie") }
+            Row2("Receive while closed", woke); Line(); if (speed.isNotEmpty()) { Row2("Last transfer", speed); Line() }; Row2("Flash $version", "Developer: Chimezie") }
     }
 }

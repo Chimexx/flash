@@ -41,6 +41,23 @@ class Records(input: InputStream, output: OutputStream, outKey: ByteArray, inKey
     }
 }
 class Cancelled : IOException("cancelled")
+/** This route works, but another one is likely to be much quicker. */
+class Slow(val rate: Long) : IOException("slow route")
+
+/** Speed over the last three seconds, in bytes a second. Zero until there is enough to go on. */
+class Speed {
+    private val seen = ArrayDeque<Pair<Long, Long>>()
+    fun at(ms: Long, n: Long): Long {
+        seen.addLast(ms to n)
+        while (seen.size > 2 && ms - seen.first().first > 3000) seen.removeFirst()
+        val t = ms - seen.first().first
+        return if (t < 500) 0 else (n - seen.first().second) * 1000 / t
+    }
+    companion object {
+        /** Changing route costs around ten seconds, so it has to save clearly more than that. */
+        fun worthMoving(rate: Long, left: Long) = rate < 12_000_000 && left / maxOf(rate, 1) > 25
+    }
+}
 
 /** One file to send. [open] starts at the given offset. */
 class Outgoing(val path: String, val size: Long, val modified: Long, val mime: String, val open: (Long) -> InputStream)

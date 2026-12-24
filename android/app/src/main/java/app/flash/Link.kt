@@ -185,6 +185,7 @@ class Link(private val c: Context) {
         return s
     }
 
+    fun quiet(on: Boolean) { runCatching { gatt?.requestConnectionPriority(if (on) BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER else BluetoothGatt.CONNECTION_PRIORITY_HIGH) } }
     fun stop() { stopped = true; steps.add("stopped" to 0); events.add(JSONObject().put("ev", "stopped")) }
     private fun drop() { gatt?.let { runCatching { it.disconnect() }; runCatching { it.close() } }; gatt = null }
     fun close() = drop()

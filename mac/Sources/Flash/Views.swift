@@ -164,7 +164,7 @@ struct PanelView: View {
         switch l.phase {
         case .looking: return "Looking for your phone"
         case .connecting: return l.viaPhone ? "Wi-Fi pauses for a few seconds" : "Connecting"
-        case .moving: return "\(size(l.sent)) of \(size(l.total))" + (l.left.map { $0 >= 90 ? ", \(($0 + 30) / 60) min left" : ", \($0) s left" } ?? "")
+        case .moving: return "\(size(l.sent)) of \(size(l.total))" + (l.speed > 0 ? ", \(pace(l.speed))" : "") + (l.left.map { $0 >= 90 ? ", \(($0 + 30) / 60) min left" : ", \($0) s left" } ?? "")
         case .done, .failed: return l.note
         case .askReceive: return "\(size(l.total)) from \(s.phone?.name ?? "your phone")"
         case .askWifi: return "A call or VPN is active"

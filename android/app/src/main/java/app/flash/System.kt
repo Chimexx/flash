@@ -148,8 +148,11 @@ object Words {
         Trouble.Kind.OLD_VERSION -> "Update Flash" to "Your phone and Mac have different versions."
         else -> "The connection dropped" to "Keep both devices close. Flash carries on from where it stopped."
     }
+    fun moving(l: Live) = listOfNotNull("${size(l.sent)} of ${size(l.total)}", l.speed.takeIf { it > 0 }?.let(::pace), l.left?.let { if (it >= 90) "${(it + 30) / 60} min left" else "$it s left" }).joinToString(", ")
     fun button(k: Trouble.Kind?) = when (k) { Trouble.Kind.WIFI_OFF -> "Turn on Wi-Fi"; Trouble.Kind.BLUETOOTH_OFF -> "Turn on Bluetooth"; Trouble.Kind.NOT_FOUND -> "Send when it wakes"; Trouble.Kind.NOT_PAIRED -> "Open Flash"; else -> "Try again" }
 }
+/** Speed, with a decimal where it matters. */
+fun pace(b: Long): String = if (b in 100_000 until 10_000_000) "%.1f MB/s".format(b / 1e6) else size(b) + "/s"
 fun size(b: Long): String = when { b >= 1_000_000_000 -> "%.1f GB".format(b / 1e9); b >= 1_000_000 -> "${Math.round(b / 1e6)} MB"; b >= 1000 -> "${Math.round(b / 1e3)} KB"; else -> "$b bytes" }
 fun ago(t: Long, now: Long = System.currentTimeMillis()): String { val m = (now - t) / 60_000; return when {
     m < 1 -> "just now"; m < 60 -> "$m min ago"; m < 60 * 12 -> "${m / 60} hr ago"
