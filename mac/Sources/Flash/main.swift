@@ -4,6 +4,8 @@ import FlashCore
 import SwiftUI
 
 final class KeyPanel: NSPanel { override var canBecomeKey: Bool { true } }
+/// Buttons work on the first click, even when another app is in front.
+final class Host<V: View>: NSHostingView<V> { override func acceptsFirstMouse(for e: NSEvent?) -> Bool { true } }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let e = Engine.shared, s = Store.shared
@@ -17,12 +19,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Files can be dropped straight on the bolt.
         item.button?.window?.registerForDraggedTypes([.fileURL, .URL, .string]); item.button?.window?.delegate = self
 
-        host = NSHostingView(rootView: PanelView(e: e, s: s)); host.sizingOptions = [.intrinsicContentSize]
+        host = Host(rootView: PanelView(e: e, s: s)); host.sizingOptions = [.intrinsicContentSize]
         panel = KeyPanel(contentRect: .init(x: 0, y: 0, width: 340, height: 300), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true; panel.level = .popUpMenu; panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]; panel.contentView = host; panel.isReleasedWhenClosed = false
 
         let c = NotificationCenter.default
         c.addObserver(forName: .showPanel, object: nil, queue: .main) { [weak self] _ in self?.open() }
+        c.addObserver(forName: .hidePanel, object: nil, queue: .main) { [weak self] _ in self?.close() }
         c.addObserver(forName: .showSetup, object: nil, queue: .main) { [weak self] _ in self?.showSetup() }
         c.addObserver(forName: .showSettings, object: nil, queue: .main) { [weak self] _ in self?.showSettings() }
         Publishers.Merge4(e.$live.map { _ in () }, e.$missed.map { _ in () }, e.$bluetooth.map { _ in () }, s.objectWillChange.map { _ in () })
@@ -93,12 +96,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func window<V: View>(_ v: V, _ t: String) -> NSWindow {
         let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 540), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-        w.title = t; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.contentView = NSHostingView(rootView: v); w.delegate = self; w.center(); return w
+        w.title = t; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.contentView = Host(rootView: v); w.delegate = self; w.center(); return w
     }
     private func front(_ w: NSWindow) { close(); NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil) }
     private func showSetup() { if s.phone == nil { e.pairing = .none }; if setup == nil { setup = window(SetupView(e: e, w: e.wifi) { [weak self] in self?.setup?.close(); self?.open() }, "") }; e.setupOpen = true; front(setup!) }
     private func showSettings() { if settings == nil { settings = window(SettingsView(s: s), "Flash settings") }; front(settings!) }
     func windowWillClose(_ n: Notification) { if n.object as? NSWindow === setup { setup = nil; e.setupOpen = false; e.pairing = .none } }
+
+    // MARK: Real clicks on both Done buttons, in front and behind: Flash --clicks
+
+    func clicks() -> Bool {
+        s.demo([]); var good = true
+        func press(_ h: NSView, _ size: NSSize, _ key: Bool, _ x: CGFloat, _ ys: [CGFloat], _ worked: () -> Bool) -> Bool {
+            let w = KeyPanel(contentRect: NSRect(origin: NSPoint(x: 200, y: 200), size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            w.isReleasedWhenClosed = false; w.contentView = h; if key { w.makeKeyAndOrderFront(nil) } else { w.orderFrontRegardless(); w.resignKey() }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.4)); defer { w.orderOut(nil) }
+            for y in ys {
+                for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    if let e = NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: size.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { NSApp.postEvent(e, atStart: false) }
+                    let end = Date().addingTimeInterval(0.1)
+                    while Date() < end { if let e = NSApp.nextEvent(matching: .any, until: end, inMode: .default, dequeue: true) { NSApp.sendEvent(e) } }
+                }
+                if worked() { return true }
+            }
+            return false
+        }
+        for (name, first) in [("old", false), ("new", true)] { for key in [true, false] {
+            e.live = Live(toPhone: true, title: "Budget.xlsx", ext: "XLSX", phase: .done, total: 24_000_000, note: "Saved in Downloads/Flash or Gallery, 24 MB/s")
+            let v = PanelView(e: e, s: s), h = first ? Host(rootView: v) : NSHostingView(rootView: v)
+            let a = press(h, h.fittingSize, key, 285, stride(from: 130, through: 170, by: 6).map { $0 }) { e.live == nil }
+            e.pairing = .done; var closed = false
+            let u = SetupView(e: e, w: e.wifi) { closed = true }, g = first ? Host(rootView: u) : NSHostingView(rootView: u)
+            let b = press(g, NSSize(width: 560, height: 540), key, 280, stride(from: 340, through: 500, by: 10).map { $0 }) { closed }
+            print("CLICK \(name) host, \(key ? "in front" : "behind"): panel Done \(a), setup Done \(b)"); if first, !(a && b) { good = false }
+        } }
+        return good
+    }
 
     // MARK: Pictures of every screen, for comparing with the design: Flash --shots <folder>
 
@@ -126,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 let app = NSApplication.shared, delegate = AppDelegate()
+if CommandLine.arguments.contains("--clicks") { app.setActivationPolicy(.accessory); app.finishLaunching(); exit(delegate.clicks() ? 0 : 1) }
 if let i = CommandLine.arguments.firstIndex(of: "--shots"), CommandLine.arguments.count > i + 1 { app.setActivationPolicy(.accessory); delegate.shots(CommandLine.arguments[i + 1]); exit(0) }
 // Only one copy runs at a time.
 if let id = Bundle.main.bundleIdentifier, let o = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0 != .current }) { o.activate(); exit(0) }

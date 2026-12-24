@@ -21,8 +21,12 @@ jobs:
           echo "SHARE MENU: $(pluginkit -m -v -i app.flash.mac.share)"
           echo "SERVICES: $(/System/Library/CoreServices/pbs -dump_pboard 2>/dev/null | grep -c 'Send with Flash')"
           screencapture -x /tmp/screen.png || true
+      - name: Done buttons work
+        run: |
+          osascript -e 'quit app id "app.flash.mac"' || true; sleep 1
+          /Applications/Flash.app/Contents/MacOS/Flash --clicks
       - name: Pictures of every screen
-        run: osascript -e 'quit app id "app.flash.mac"' || true; mkdir -p /tmp/shots && /Applications/Flash.app/Contents/MacOS/Flash --shots /tmp/shots; cp /tmp/screen.png /tmp/shots/ || true; ls /tmp/shots
+        run: mkdir -p /tmp/shots && /Applications/Flash.app/Contents/MacOS/Flash --shots /tmp/shots; cp /tmp/screen.png /tmp/shots/ || true; ls /tmp/shots
       - name: Publish pictures
         run: |
           cd /tmp/shots && git init -q && git checkout -q -b shots-${{ matrix.os }}

@@ -100,7 +100,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
             Spacer(Modifier.height(16.dp))
         }
         if (live != null) item { Column(Modifier.fillMaxWidth().tap(f = panel).clip(RoundedCornerShape(28.dp)).background(p.card).padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Journey(live); T(if (live.phase == Phase.FAILED) Words.trouble(live).first else live.title, 16, 600, lines = 1); T(when (live.phase) { Phase.FAILED -> "Tap to fix"; Phase.DONE -> "Done"; Phase.MOVING -> Words.moving(live); Phase.WAITING -> "Waiting for your Mac"; else -> "Connecting" }, 14, color = p.soft, tab = true)
+            Journey(live); T(if (live.phase == Phase.FAILED) Words.trouble(live).first else live.title, 16, 600, lines = 1); T(when (live.phase) { Phase.FAILED -> "Tap to fix"; Phase.DONE -> if (live.toMac) "On your Mac" else "On your phone"; Phase.MOVING -> Words.moving(live); Phase.WAITING -> "Waiting for your Mac"; else -> "Connecting" }, 14, color = p.soft, tab = true)
         }; Spacer(Modifier.height(16.dp)) }
         item { T("Recent", 18, 700, m = Modifier.padding(start = 6.dp, top = 6.dp)); Spacer(Modifier.height(16.dp)) }
         if (past.isEmpty()) item { T("Files you send and receive will show here. In any app, tap Share, then $mac.", 16, color = p.soft, m = Modifier.padding(horizontal = 6.dp)) }

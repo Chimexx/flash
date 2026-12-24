@@ -140,7 +140,7 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 0) { Text(head(l)).fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Text(sub(l)).foregroundStyle(.secondary).monospacedDigit().lineLimit(2).fixedSize(horizontal: false, vertical: true) }
                 Spacer(minLength: 0)
                 switch l.phase {
-                case .done: Button("Done") { e.dismiss() }.buttonStyle(Pill(hot: true, height: 28))
+                case .done: Button("Done") { e.dismiss(); NotificationCenter.default.post(name: .hidePanel, object: nil) }.buttonStyle(Pill(hot: true, height: 28))
                 case .askReceive, .askWifi: Button("No") { e.reply(false) }.buttonStyle(Pill(height: 28)); Button(l.phase == .askWifi ? "Continue" : "Receive") { e.reply(true) }.buttonStyle(Pill(hot: true, height: 28))
                 default: Button("Cancel") { e.cancel() }.buttonStyle(Pill(height: 28))
                 }

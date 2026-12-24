@@ -327,4 +327,4 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         }
     }
 }
-extension Notification.Name { static let showPanel = Notification.Name("flash.panel"), showSetup = Notification.Name("flash.setup"), showSettings = Notification.Name("flash.settings") }
+extension Notification.Name { static let showPanel = Notification.Name("flash.panel"), hidePanel = Notification.Name("flash.hide"), showSetup = Notification.Name("flash.setup"), showSettings = Notification.Name("flash.settings") }
