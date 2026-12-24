@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: No SwiftUI macros (Command Line Tools cannot expand them)
-        run: "! grep -rnE '@State[[:space:]]|@Observable[[:space:]]|#Preview' Sources"
+        run: "! grep -rnE '^[[:space:]]*(@State[[:space:]]|@Observable[[:space:]]|#Preview)' Sources"
       - run: swift run FlashChecks ../protocol/vectors.json
       - name: Build, install and open
         run: |

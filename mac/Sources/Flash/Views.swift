@@ -217,10 +217,11 @@ struct SetupView: View {
             if ok { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(.white).frame(width: 28, height: 28).background(blue, in: Circle()).accessibilityLabel("Done") } else { Button(b, action: f).buttonStyle(Pill()) }
         }.frame(minHeight: 70)
     }
+    private var hint: String { if case .failed(let m) = e.pairing { return m }; return "Follow the steps there. This window will show a number to compare." }
     private var waiting: some View {
         VStack(spacing: 26) {
             HStack(spacing: 14) { LaptopShape(w: 110); Capsule().fill(blue).frame(width: 60, height: 5); PhoneShape(w: 58) }
-            VStack(spacing: 4) { Text("Open Flash on your phone").font(.system(size: 26, weight: .bold)); Text({ if case .failed(let m) = e.pairing { return m }; return "Follow the steps there. This window will show a number to compare." }()).font(.system(size: 15)).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+            VStack(spacing: 4) { Text("Open Flash on your phone").font(.system(size: 26, weight: .bold)); Text(hint).font(.system(size: 15)).foregroundStyle(.secondary).multilineTextAlignment(.center) }
             Button("Back") { ready = false }.buttonStyle(Pill())
         }.padding(40).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
