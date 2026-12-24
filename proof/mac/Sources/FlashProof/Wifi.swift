@@ -15,7 +15,7 @@ final class Wifi: NSObject, CLLocationManagerDelegate {
 
     var location: String {
         switch loc.authorizationStatus {
-        case .authorizedAlways, .authorized: return "allowed"
+        case .authorizedAlways: return "allowed"
         case .denied, .restricted: return "denied"
         default: return "not asked"
         }

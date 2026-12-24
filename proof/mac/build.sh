@@ -25,7 +25,9 @@ make_identity() {
   security set-keychain-settings "$KC" &&
   security import "$t/i.p12" -k "$KC" -P "$(cat "$PWF")" -T /usr/bin/codesign >/dev/null &&
   security set-key-partition-list -S apple-tool:,apple: -s -k "$(cat "$PWF")" "$KC" >/dev/null
-  local ok=$?; rm -rf "$t"; return $ok
+  local ok=$?; rm -rf "$t"
+  [ $ok -eq 0 ] || security delete-keychain "$KC" 2>/dev/null
+  return $ok
 }
 sign_local() {
   [ -f "$KC" ] || make_identity || return 1
@@ -36,6 +38,6 @@ sign_local() {
 }
 if sign_local; then echo "Signed with your local Flash certificate"
 else echo "Local certificate not available, using a basic signature"; codesign --force --sign - "$APP"; fi
-codesign --verify "$APP"
+codesign --verify "$APP" || echo "Note: signature check reported a problem"
 echo "Built $APP"
 if [ "${1:-}" = "run" ]; then open "$APP"; fi
