@@ -34,7 +34,14 @@ sign_local() {
   security unlock-keychain -p "$(cat "$PWF")" "$KC" || return 1
   local id; id="$(security find-identity -p codesigning "$KC" | awk '/Flash Local Signing/{print $2; exit}')"
   [ -n "$id" ] || return 1
-  codesign --force --keychain "$KC" --sign "$id" "$APP"
+  # codesign only sees keychains on the search list, so add ours just for this step.
+  local before=() line r
+  while IFS= read -r line; do line="${line#*\"}"; before+=("${line%\"*}"); done < <(security list-keychains -d user)
+  [ ${#before[@]} -gt 0 ] || return 1
+  security list-keychains -d user -s "${before[@]}" "$KC"
+  codesign --force --sign "$id" "$APP"; r=$?
+  security list-keychains -d user -s "${before[@]}"
+  return $r
 }
 if sign_local; then echo "Signed with your local Flash certificate"
 else echo "Local certificate not available, using a basic signature"; codesign --force --sign - "$APP"; fi

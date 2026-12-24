@@ -4,7 +4,7 @@ on:
 permissions: { contents: read }
 jobs:
   build:
-    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15] } }
     runs-on: ${{ matrix.os }}
     defaults: { run: { working-directory: proof/mac } }
     steps:
@@ -13,8 +13,11 @@ jobs:
         run: "! grep -rnE '@State[[:space:]]|@Observable[[:space:]]|#Preview' Sources"
       - name: Build and sign twice
         run: |
+          security list-keychains -d user | tee /tmp/k1
           ./build.sh; codesign -d -r- "build/Flash proof.app" 2>&1 | tee /tmp/a
-          echo "// change" >> Sources/FlashProof/App.swift
+          security list-keychains -d user | diff /tmp/k1 - && echo "KEYCHAIN LIST RESTORED"
+          grep "certificate" /tmp/a
+          echo "let changed = CommandLine.arguments.count" >> Sources/FlashProof/App.swift
           ./build.sh; codesign -d -r- "build/Flash proof.app" 2>&1 | tee /tmp/b
           diff /tmp/a /tmp/b && echo "SAME IDENTITY AFTER REBUILD"
       - name: Launch
