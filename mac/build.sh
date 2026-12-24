@@ -11,6 +11,11 @@ EXT="$APP/Contents/PlugIns/FlashShare.appex"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$EXT/Contents/MacOS" "$EXT/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Flash"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+# The version comes from version.json. The folder is noted so Flash can update itself from here.
+about() { /usr/bin/plutil -extract "$1" raw -o - ../version.json; }
+put() { /usr/libexec/PlistBuddy -c "Set :$1 $2" "$APP/Contents/Info.plist"; }
+put CFBundleShortVersionString "$(about version)"; put CFBundleVersion "$(about build)"
+/usr/bin/plutil -insert FlashSource -string "$(cd .. && pwd)" "$APP/Contents/Info.plist"
 iconutil -c icns Resources/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 # The Share menu entry is a small add-on inside the app.
 swiftc -O -parse-as-library -application-extension -module-name FlashShare -target "$(uname -m)-apple-macos14.0" \
@@ -63,9 +68,12 @@ echo "Built $APP"
 
 if [ "${1:-}" = "run" ]; then
   DEST="/Applications"; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }
-  osascript -e 'quit app id "app.flash.mac"' >/dev/null 2>&1 || true
-  for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -xq Flash || break; sleep 0.3; done
-  rm -rf "$DEST/Flash.app" && cp -R "$APP" "$DEST/" && rm -rf "$APP"
+  # Build finished: only now is the running copy closed and replaced.
+  if [ -z "${FLASH_UPDATE:-}" ]; then osascript -e 'quit app id "app.flash.mac"' >/dev/null 2>&1 || true
+  else pkill -TERM -x Flash || true; fi
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do pgrep -xq Flash || break; sleep 0.3; done
+  pkill -KILL -x Flash 2>/dev/null || true
+  rm -rf "$DEST/Flash.app" && cp -R "$APP" "$DEST/" && rm -rf "$APP" || { echo "Could not install in $DEST"; exit 1; }
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/Flash.app" || true
   pluginkit -a "$DEST/Flash.app/Contents/PlugIns/FlashShare.appex" || true
   pluginkit -e use -i app.flash.mac.share || true

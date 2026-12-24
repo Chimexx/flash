@@ -3,7 +3,17 @@ import FlashCore
 import Security
 
 struct Phone: Codable { var id: String, name: String, since: Date }
-struct Past: Codable, Identifiable { var id = UUID(); var title: String, toPhone: Bool, time: Date, ext: String, path: String?, link: String? }
+struct Past: Codable, Identifiable { var id = UUID(); var title: String, toPhone: Bool, time: Date, ext: String, path: String?, link: String?, paths: [String]?, text: String?
+    var words: Bool { link != nil || text != nil }
+}
+/// Which folder each type of file goes to.
+enum Kind: String, CaseIterable {
+    case photos = "Photos", videos = "Videos", music = "Music and voice notes", documents = "Documents"
+    static func of(_ mime: String, _ name: String) -> Kind? {
+        if mime.hasPrefix("image/") { return .photos }; if mime.hasPrefix("video/") { return .videos }; if mime.hasPrefix("audio/") { return .music }
+        return ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "md", "pages", "numbers", "key", "epub", "odt", "ods", "odp"].contains((name as NSString).pathExtension.lowercased()) ? .documents : nil
+    }
+}
 
 /// Pairing, settings and history. The pairing secret is kept in the Keychain.
 final class Store: ObservableObject {
@@ -13,6 +23,9 @@ final class Store: ObservableObject {
     private(set) var secret: Data?
     @Published private(set) var past: [Past] = []
     @Published var folder: URL { didSet { d.set(folder.path, forKey: "folder") } }
+    @Published private(set) var folders: [String: String] = UserDefaults.standard.dictionary(forKey: "folders") as? [String: String] ?? [:]
+    func folder(for k: Kind) -> URL? { folders[k.rawValue].map { URL(fileURLWithPath: $0) } }
+    func set(_ u: URL?, for k: Kind) { folders[k.rawValue] = u?.path; d.set(folders, forKey: "folders") }
     @Published var ask: Bool { didSet { d.set(ask, forKey: "ask") } }
     @Published var askWifi: Bool { didSet { d.set(askWifi, forKey: "askWifi") } }
     @Published var theme: Int { didSet { d.set(theme, forKey: "theme"); applyTheme() } }
@@ -43,7 +56,7 @@ final class Store: ObservableObject {
     func rename(_ n: String) { if var p = phone, p.name != n, !n.isEmpty { p.name = n; phone = p; d.set(try? JSONEncoder().encode(p), forKey: "phone") } }
     /// Sample content for pictures of the screens. Nothing is saved.
     func demo(_ p: [Past]) { past = p; phone = Phone(id: "demo", name: "S21+", since: Date()) }
-    func add(_ p: Past) { past = Array(([p] + past).prefix(30)); d.set(try? JSONEncoder().encode(past), forKey: "past") }
+    func add(_ p: Past) { past = Array(([p] + past).prefix(200)); d.set(try? JSONEncoder().encode(past), forKey: "past") }
 }
 
 func pace(_ b: Int64) -> String { b >= 100_000 && b < 10_000_000 ? String(format: "%.1f MB/s", Double(b) / 1e6) : size(b) + "/s" }

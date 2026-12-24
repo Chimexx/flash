@@ -21,3 +21,10 @@ Phone: `auth {mac = HMAC(secret, "phone" || nP || nM)}`. Keys = HKDF(secret, sal
 **TCP.** Records: 4 byte big endian length, then AES-256-GCM of (type byte + data). Types: `J` JSON, `D` file data.
 Sender `begin {x, n, bytes, fp}`; receiver `from {i, off}`; for each file `f {i, p, s, m, k, a}` (index, path, size, modified ms, type, total bytes sent before it) and its data; `end`; receiver `ok`.
 The phone's files go first, then the Mac's.
+
+**More in one session.** The Mac's `state` carries `hold: 1` when it can stay connected. After a round the phone sends
+`idle` and waits (20 s on its own network, 60 s on a shared one). A new file on the phone starts with another `hi`; the Mac
+sends `more` and the phone answers with `hi`. `go` carries `k`, the number of the round. From the second round on, the TCP
+key names end in a space and `k` (`tcp p2m 1`), so no key is ever used with the same counter twice.
+If a receiver is offered a transfer id it has already finished, it answers `from {i: n}` and nothing is sent again.
+`hi` and `state` carry `build`, the version of each app.

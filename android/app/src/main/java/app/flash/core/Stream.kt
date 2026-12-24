@@ -41,6 +41,8 @@ class Records(input: InputStream, output: OutputStream, outKey: ByteArray, inKey
     }
 }
 class Cancelled : IOException("cancelled")
+/** The file itself is the problem, not the connection. */
+class BadFile(why: String) : IOException(why)
 /** This route works, but another one is likely to be much quicker. */
 class Slow(val rate: Long) : IOException("slow route")
 
@@ -96,7 +98,7 @@ object Transfer {
                     // Fill the chunk: content providers often return small reads.
                     var n = 0; val want = minOf(left, buf.size.toLong()).toInt()
                     while (n < want) { val g = s.read(buf, n, want - n); if (g < 0) break; n += g }
-                    if (n < want) throw IOException("${f.path.substringAfterLast('/')} changed while sending")
+                    if (n < want) throw BadFile("${f.path.substringAfterLast('/')} changed while sending")
                     r.data(buf, n); left -= n; sent += n; progress(sent, i)
                 }
             }

@@ -15,7 +15,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class Mac(val id: String, val name: String, val secret: ByteArray, val since: Long)
-data class Past(val title: String, val toMac: Boolean, val time: Long, val mime: String, val ext: String, val uri: String?, val link: Boolean = false, val dir: String? = null)
+data class Past(val title: String, val toMac: Boolean, val time: Long, val mime: String, val ext: String, val uri: String?, val link: Boolean = false, val dir: String? = null, val uris: List<String> = emptyList(), val text: String? = null)
 
 /** Pairing, settings and history. The pairing secret is encrypted with a key that never leaves the phone's secure hardware. */
 object Store {
@@ -32,12 +32,13 @@ object Store {
     fun init(ctx: Context) {
         c = ctx.applicationContext
         theme.value = p.getInt("theme", 0); ask.value = p.getBoolean("ask", false); always.value = p.getBoolean("always", false); lastWake.value = p.getLong("wake", 0); lastSpeed.value = p.getString("speed", "") ?: ""
+        sorting.value = Kinds.entries.filter { p.getBoolean("sort ${it.name}", !it.offAtFirst) }.toSet(); macBuild.value = p.getInt("macBuild", 0)
         mac.value = runCatching {
             val j = JSONObject(p.getString("mac", null)!!)
             Mac(j.getString("id"), j.getString("name"), crypt(Cipher.DECRYPT_MODE, b64(j.getString("secret"))), j.getLong("since"))
         }.getOrNull()
         past.value = runCatching { JSONArray(p.getString("past", "[]")).let { a -> List(a.length()) { i -> a.getJSONObject(i).run {
-            Past(getString("t"), getBoolean("up"), getLong("at"), getString("k"), getString("x"), optString("u").ifEmpty { null }, optBoolean("l"), optString("d").ifEmpty { null }) } } } }.getOrDefault(emptyList())
+            Past(getString("t"), getBoolean("up"), getLong("at"), getString("k"), getString("x"), optString("u").ifEmpty { null }, optBoolean("l"), optString("d").ifEmpty { null }, optJSONArray("us")?.let { a -> List(a.length(), a::getString) } ?: emptyList(), optString("tx").ifEmpty { null }) } } } }.getOrDefault(emptyList())
     }
 
     private fun b64(b: ByteArray) = Base64.encodeToString(b, Base64.NO_WRAP)
@@ -67,12 +68,19 @@ object Store {
     fun always(v: Boolean) { always.value = v; p.edit().putBoolean("always", v).apply() }
     fun speed(v: String) { lastSpeed.value = v; p.edit().putString("speed", v).apply() }
     fun woke() { lastWake.value = System.currentTimeMillis(); p.edit().putLong("wake", lastWake.value).apply() }
+    val sorting = MutableStateFlow<Set<Kinds>>(emptySet())
+    fun sorted(k: Kinds) = k in sorting.value
+    fun sort(k: Kinds, on: Boolean) { sorting.value = if (on) sorting.value + k else sorting.value - k; p.edit().putBoolean("sort ${k.name}", on).apply() }
+    /** The version on the Mac, as it said itself. */
+    val macBuild = MutableStateFlow(0)
+    fun macBuild(v: Int) { macBuild.value = v; p.edit().putInt("macBuild", v).apply() }
+    fun long(k: String) = p.getLong(k, 0); fun long(k: String, v: Long) { p.edit().putLong(k, v).apply() }
     fun partial(): JSONObject? = p.getString("partial", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     fun partial(j: JSONObject?) { p.edit().apply { if (j == null) remove("partial") else putString("partial", j.toString()) }.commit() }
 
     @Synchronized fun add(x: Past) {
-        past.value = (listOf(x) + past.value).take(30)
-        p.edit().putString("past", JSONArray(past.value.map { JSONObject().put("t", it.title).put("up", it.toMac).put("at", it.time).put("k", it.mime).put("x", it.ext).put("u", it.uri ?: "").put("l", it.link).put("d", it.dir ?: "") }).toString()).apply()
+        past.value = (listOf(x) + past.value).take(200)
+        p.edit().putString("past", JSONArray(past.value.map { JSONObject().put("t", it.title).put("up", it.toMac).put("at", it.time).put("k", it.mime).put("x", it.ext).put("u", it.uri ?: "").put("l", it.link).put("d", it.dir ?: "").put("us", JSONArray(it.uris)).put("tx", it.text?.takeIf { t -> t.length <= 20_000 } ?: "") }).toString()).apply()
     }
     fun uri(s: String?): Uri? = s?.let(Uri::parse)
 }

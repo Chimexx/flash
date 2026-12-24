@@ -15,6 +15,8 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate {
     override init() { super.init(); loc.delegate = self; allowed = loc.authorizationStatus == .authorizedAlways }
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) { DispatchQueue.main.async { self.allowed = m.authorizationStatus == .authorizedAlways } }
     var refused: Bool { loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted }
+    var on: Bool? { iface?.powerOn() }
+    func turnOn() { try? iface?.setPower(true) }
     func askLocation() { loc.requestWhenInUseAuthorization(); loc.startUpdatingLocation(); DispatchQueue.main.asyncAfter(deadline: .now() + 30) { self.loc.stopUpdatingLocation() } }
 
     static func addresses(_ prefix: String, only: String? = nil) -> [String] {

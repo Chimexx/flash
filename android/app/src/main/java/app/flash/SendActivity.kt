@@ -31,7 +31,7 @@ class SendActivity : ComponentActivity() {
             val live by Flash.live.collectAsStateWithLifecycle(); val theme by Store.theme.collectAsStateWithLifecycle()
             var last by remember { mutableStateOf(live) }
             LaunchedEffect(live) { if (live != null) last = live else finish(); if (live?.phase == Phase.DONE) { delay(2600); close() } }
-            Look(theme) { last?.let { l -> PanelBody(l, Store.mac.value?.name ?: "your Mac", cancel = { Flash.cancel(this); finish() }, hide = ::finish, done = ::close, main = { fix(l.trouble) }) } }
+            Look(theme) { last?.let { l -> PanelBody(l, Store.mac.value?.name ?: "your Mac", cancel = { Flash.cancel(this); finish() }, hide = ::finish, done = ::close, main = { fix(l.trouble) }, fix = { startActivity(Intent(this, MainActivity::class.java).setAction("fix")); finish() }) } }
         }
     }
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); take(i) }

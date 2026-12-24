@@ -24,7 +24,7 @@ val CALLING = arrayOf(CALL16, WAKE)
 private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
 class Trouble(val kind: Kind, detail: String = kind.name) : IOException(detail) {
-    enum class Kind { BLUETOOTH_OFF, WIFI_OFF, NOT_FOUND, NOT_PAIRED, NETWORK, JOIN, DECLINED, MAC_FULL, PHONE_FULL, OLD_VERSION, LOST, OTHER }
+    enum class Kind { BLUETOOTH_OFF, WIFI_OFF, NOT_FOUND, NOT_PAIRED, NETWORK, JOIN, DECLINED, MAC_FULL, PHONE_FULL, FILE, OLD_VERSION, LOST, OTHER }
 }
 
 fun filters(vararg u: UUID) = u.map { ScanFilter.Builder().setServiceUuid(ParcelUuid(it)).build() }
@@ -172,6 +172,8 @@ class Link(private val c: Context) {
             }
         }
     }
+    /** The name of the next message, if one comes within [ms]. */
+    fun listen(ms: Long): String? = events.poll(ms, TimeUnit.MILLISECONDS)?.optString("ev")
     /** After a broken transfer: did the Mac cancel, or say why? */
     fun reason() { while (true) { val e = events.poll(700, TimeUnit.MILLISECONDS) ?: return; when (e.optString("ev")) { "cancel" -> throw Cancelled()
         "no" -> throw Trouble(runCatching { Trouble.Kind.valueOf(e.optString("kind")) }.getOrDefault(Trouble.Kind.OTHER), e.optString("why")) } } }

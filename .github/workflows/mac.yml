@@ -1,6 +1,6 @@
 name: Mac
 on:
-  push: { paths: ["mac/**", ".github/workflows/mac.yml"] }
+  push: { paths: ["mac/**", "version.json", ".github/workflows/mac.yml"] }
   workflow_dispatch:
 permissions: { contents: write }
 jobs:
@@ -10,6 +10,7 @@ jobs:
     defaults: { run: { working-directory: mac } }
     steps:
       - uses: actions/checkout@v4
+        with: { persist-credentials: false }
       - name: No SwiftUI macros (Command Line Tools cannot expand them)
         run: "! grep -rnE '^[[:space:]]*(@State[[:space:]]|@Observable[[:space:]]|#Preview)' Sources"
       - run: swift run FlashChecks ../protocol/vectors.json
@@ -27,6 +28,17 @@ jobs:
           /Applications/Flash.app/Contents/MacOS/Flash --clicks
       - name: Pictures of every screen
         run: mkdir -p /tmp/shots && /Applications/Flash.app/Contents/MacOS/Flash --shots /tmp/shots; cp /tmp/screen.png /tmp/shots/ || true; ls /tmp/shots
+      - name: Updates itself
+        run: |
+          # A copy of the code, a newer version of it to pull from, and the same steps as the Update button.
+          cd "$GITHUB_WORKSPACE" && git clone -q . /tmp/new.git && cd /tmp/new.git && git checkout -q -B master
+          sed -i '' 's/"build": [0-9]*/"build": 9999/' version.json && git -c user.name=ci -c user.email=ci@example.com commit -qam newer
+          cd "$GITHUB_WORKSPACE" && git checkout -q -B master && git remote set-url origin /tmp/new.git && git fetch -q origin && git branch -q -u origin/master
+          defaults read /Applications/Flash.app/Contents/Info.plist CFBundleVersion
+          /Applications/Flash.app/Contents/MacOS/Flash --update-now & sleep 5
+          for i in $(seq 1 60); do [ "$(defaults read /Applications/Flash.app/Contents/Info.plist CFBundleVersion 2>/dev/null)" = 9999 ] && pgrep -xq Flash && break; sleep 5; done; sleep 3
+          tail -5 "$HOME/Library/Logs/Flash update.log"
+          V=$(defaults read /Applications/Flash.app/Contents/Info.plist CFBundleVersion); pgrep -xq Flash && [ "$V" = 9999 ] && echo "SELF UPDATE PASS" || { echo "SELF UPDATE FAIL $V"; exit 1; }
       - name: Publish pictures
         run: |
           cd /tmp/shots && git init -q && git checkout -q -b shots-${{ matrix.os }}

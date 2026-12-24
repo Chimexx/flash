@@ -85,7 +85,10 @@ struct PanelView: View {
     @Environment(\.colorScheme) private var scheme
     @ObservedObject var e: Engine
     @ObservedObject var s: Store
+    @ObservedObject var up = Update.shared
     @Local private var over = false
+    @Local private var hover: UUID? = nil
+    @FocusState private var typing: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
@@ -95,12 +98,50 @@ struct PanelView: View {
                 Button { NotificationCenter.default.post(name: .showSettings, object: nil) } label: { Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 32).background(Color.primary.opacity(0.08), in: Circle()).contentShape(Circle()) }.buttonStyle(.plain).accessibilityLabel("Settings")
             }
             Group { if s.phone == nil { pairFirst } else if let l = e.live { card(l) } else { drop } }.frame(height: 118)
+            if let b = news { banner(b.0, b.1, b.2) }
             if !s.past.isEmpty {
-                VStack(alignment: .leading, spacing: 2) { Text("Recent").fontWeight(.semibold).foregroundStyle(.secondary).padding(.bottom, 4); ForEach(s.past.prefix(5)) { row($0) } }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack { Text("Recent").fontWeight(.semibold).foregroundStyle(.secondary); Spacer(); if s.past.count > 3 { small(e.finding ? "xmark" : "magnifyingglass", e.finding ? "Close search" : "Search") { e.finding.toggle(); e.find = ""; e.only = 0; typing = e.finding } } }.frame(height: 28).padding(.bottom, 2)
+                    if e.finding { search } else { ForEach(s.past.prefix(5)) { row($0) } }
+                }
             }
         }
         .font(.system(size: 13)).padding(16).frame(width: 340).modifier(Glass(r: 22))
         .animation(.easeOut(duration: 0.2), value: s.past.count)
+    }
+    /// A new version, or a phone that has fallen behind.
+    private var news: (String, String, String?)? {
+        switch up.step {
+        case .ready: return ("Flash \(up.info?.version ?? "") is ready", up.info?.notes ?? "", "Update")
+        case .building: return ("Updating Flash", "This takes a minute or two. Flash reopens by itself.", nil)
+        case .failed(let w) where up.info != nil: return ("The update did not finish", w, "Try again")
+        default: return s.phone != nil && e.phoneBuild > 0 && e.phoneBuild < Update.build ? ("Update Flash on your phone", "It has an older version. Open Flash there and tap Update.", nil) : nil
+        }
+    }
+    private func banner(_ a: String, _ b: String, _ button: String?) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) { Text(a).fontWeight(.semibold); Text(b).foregroundStyle(.secondary).lineLimit(4).fixedSize(horizontal: false, vertical: true) }
+            Spacer(minLength: 0)
+            if let button { Button(button) { up.install() }.buttonStyle(Pill(hot: true, height: 28)) } else if up.step == .building { ProgressView().controlSize(.small) }
+        }.padding(.horizontal, 14).padding(.vertical, 11).background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
+    }
+    private func small(_ icon: String, _ name: String, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) { Image(systemName: icon).font(.system(size: 12, weight: .medium)).frame(width: 28, height: 28).background(Color.primary.opacity(0.08), in: Circle()).contentShape(Circle()) }.buttonStyle(.plain).help(name).accessibilityLabel(name)
+    }
+    private var found: [Past] {
+        s.past.filter { p in
+            let media = ["image/", "video/"].contains { Job.mime(p.title).hasPrefix($0) } || ["JPG", "JPEG", "PNG", "HEIC", "GIF", "MP4", "MOV", "WEBP"].contains(p.ext)
+            let kind = [true, p.toPhone, !p.toPhone, media, p.words][e.only]
+            return kind && e.find.split(separator: " ").allSatisfy { p.title.localizedCaseInsensitiveContains($0) || p.ext.localizedCaseInsensitiveContains($0) || p.text?.localizedCaseInsensitiveContains($0) == true }
+        }
+    }
+    private var search: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) { Image(systemName: "magnifyingglass").foregroundStyle(.secondary); TextField("Search by name or type", text: $e.find).textFieldStyle(.plain).focused($typing) }.padding(.horizontal, 12).frame(height: 32).background(Color.primary.opacity(0.08), in: Capsule())
+            HStack(spacing: 4) { ForEach(Array(["All", "Sent", "Received", "Media", "Links"].enumerated()), id: \.offset) { i, n in
+                Button { e.only = i } label: { Text(n).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 10).frame(height: 26).foregroundStyle(e.only == i ? .white : .primary).background(e.only == i ? blue : Color.primary.opacity(0.08), in: Capsule()).contentShape(Capsule()) }.buttonStyle(.plain) } }
+            ScrollView { LazyVStack(alignment: .leading, spacing: 2) { ForEach(found) { row($0) } }; if found.isEmpty { Text("Nothing matches.").foregroundStyle(.secondary).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading) } }.frame(height: 236)
+        }
     }
     private var status: String {
         if s.phone == nil { return "Set up to start" }
@@ -137,7 +178,7 @@ struct PanelView: View {
             Text(l.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
             Text(l.note).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            HStack(spacing: 8) { Spacer(); Button(l.toPhone ? "Cancel" : "Close") { e.dismiss() }.buttonStyle(Pill(height: 28)); if l.toPhone { Button("Try again") { e.retry() }.buttonStyle(Pill(hot: true, height: 28)) } }
+            HStack(spacing: 8) { Button("Fix connection") { NotificationCenter.default.post(name: .showDoctor, object: nil) }.buttonStyle(Pill(height: 28)); Spacer(); Button(l.toPhone ? "Cancel" : "Close") { e.dismiss() }.buttonStyle(Pill(height: 28)); if l.toPhone { Button("Try again") { e.retry() }.buttonStyle(Pill(hot: true, height: 28)) } }
         }
         .padding(.horizontal, 14).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading).background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 16))
     }
@@ -175,7 +216,7 @@ struct PanelView: View {
     private func head(_ l: Live) -> String { switch l.phase { case .done: return l.toPhone ? "On your phone" : l.title; case .askReceive: return "Receive \(l.title)?"; case .askWifi: return "Pause your Wi-Fi?"; default: return l.title } }
     private func sub(_ l: Live) -> String {
         switch l.phase {
-        case .looking: return "Looking for your phone"
+        case .looking: return l.note.isEmpty ? "Looking for your phone" : l.note
         case .connecting: return l.viaPhone ? "Wi-Fi pauses for a few seconds" : "Connecting"
         case .moving:
             let time = l.left.map { $0 >= 90 ? "\(($0 + 30) / 60) min left" : "\($0) s left" }
@@ -191,13 +232,17 @@ struct PanelView: View {
             Tile(path: there ? p.path : nil, ext: p.ext)
             VStack(alignment: .leading, spacing: 0) { Text(p.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Text((p.toPhone ? "To phone, " : "From phone, ") + ago(p.time)).foregroundStyle(.secondary) }
             Spacer(minLength: 0); Image(systemName: p.toPhone ? "arrow.up" : "arrow.down").font(.system(size: 13, weight: .bold)).foregroundStyle(way(p.toPhone, scheme == .dark)).accessibilityLabel(p.toPhone ? "Sent" : "Received")
+            if hover == p.id, Engine.canRepeat(p) { small("arrow.clockwise", "Send \(p.title) again") { e.again(p) } }
             if there, let x = p.path { FolderButton(name: p.title, path: x) }
         }
         .padding(.vertical, 6).padding(.horizontal, 2).contentShape(Rectangle())
+        .onHover { on in if on { hover = p.id } else if hover == p.id { hover = nil } }
         .onTapGesture { if there, let x = p.path { NSWorkspace.shared.open(URL(fileURLWithPath: x)) } else if let l = p.link, let u = URL(string: l) { NSWorkspace.shared.open(u) } }
         .onDrag { there ? NSItemProvider(object: URL(fileURLWithPath: p.path!) as NSURL) : NSItemProvider(object: (p.link ?? p.title) as NSString) }
         .contextMenu {
             if there { Button("Open") { NSWorkspace.shared.open(URL(fileURLWithPath: p.path!)) }; Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p.path!)]) } }
+            if Engine.canRepeat(p) { Button(p.toPhone ? "Send again" : "Send to phone") { e.again(p) } }
+            if let t = p.text, p.link == nil { Button("Copy text") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t, forType: .string) } }
             if let l = p.link { Button("Copy link") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(l, forType: .string) } }
         }
     }
@@ -275,9 +320,11 @@ struct SettingsView: View {
     @ObservedObject var s: Store
     @ObservedObject var login = Login.shared
     @ObservedObject var key = Hotkey.shared
+    @ObservedObject var up = Update.shared
     @Local private var sure = false
+    @Local private var types = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        ScrollView { VStack(alignment: .leading, spacing: 16) {
             card {
                 row(s.phone?.name ?? "No phone", sure ? "Unpair on the phone too, then set up again." : s.phone.map { "Paired \($0.since.formatted(.dateTime.day().month(.wide)))" } ?? "Set up to start") {
                     if s.phone == nil { Button("Set up") { NotificationCenter.default.post(name: .showSetup, object: nil) }.buttonStyle(Pill(hot: true)) }
@@ -285,6 +332,12 @@ struct SettingsView: View {
             }
             card {
                 row("Save received files to", s.folder.lastPathComponent) { Button("Change") { let o = NSOpenPanel(); o.canChooseFiles = false; o.canChooseDirectories = true; o.canCreateDirectories = true; o.directoryURL = s.folder; if o.runModal() == .OK, let u = o.url { s.folder = u } }.buttonStyle(Pill()) }; Divider()
+                row("Sort by type", s.folders.isEmpty ? "Everything goes to \(s.folder.lastPathComponent)" : Kind.allCases.compactMap { k in s.folder(for: k).map { "\(k.rawValue) to \($0.lastPathComponent)" } }.joined(separator: ", ")) { Button(types ? "Hide" : "Choose") { types.toggle() }.buttonStyle(Pill()) }; Divider()
+                if types { ForEach(Kind.allCases, id: \.self) { k in
+                    row(k.rawValue, s.folder(for: k)?.lastPathComponent ?? "Same as everything else") {
+                        if s.folder(for: k) != nil { Button("Reset") { s.set(nil, for: k) }.buttonStyle(Pill()) }
+                        Button("Change") { let o = NSOpenPanel(); o.canChooseFiles = false; o.canChooseDirectories = true; o.canCreateDirectories = true; o.directoryURL = s.folder(for: k) ?? usual(k); if o.runModal() == .OK, let u = o.url { s.set(u, for: k) } }.buttonStyle(Pill())
+                    }.padding(.leading, 16); Divider() } }
                 row("Ask before receiving", nil) { toggle($s.ask) }; Divider()
                 row("Ask before pausing Wi-Fi", "Only when a call or VPN is active") { toggle($s.askWifi) }
             }
@@ -296,13 +349,65 @@ struct SettingsView: View {
                 row("Theme", nil) { HStack(spacing: 2) { ForEach(Array(["System", "Light", "Dark"].enumerated()), id: \.offset) { i, n in
                     Button { s.theme = i } label: { Text(n).font(.system(size: 12, weight: .semibold)).padding(.horizontal, 12).frame(height: 26).foregroundStyle(s.theme == i ? .white : .primary).background(s.theme == i ? blue : .clear, in: Capsule()).contentShape(Capsule()) }.buttonStyle(.plain) } }.padding(2).background(Color.primary.opacity(0.08), in: Capsule()) }
             }
-            Spacer(minLength: 0)
-            HStack { Text("Flash \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"). Developer: Chimezie").foregroundStyle(.secondary); Spacer(); Button("Quit Flash") { NSApp.terminate(nil) }.buttonStyle(Pill()) }
-        }.font(.system(size: 13)).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20).frame(width: 560, height: 540)
+            card {
+                row("Fix connection", "Checks everything Flash needs") { Button("Check") { NotificationCenter.default.post(name: .showDoctor, object: nil) }.buttonStyle(Pill()) }; Divider()
+                row("Flash \(Update.version)", version) {
+                    if case .failed = up.step, up.info != nil { Button("Show log") { NSWorkspace.shared.open(Update.log) }.buttonStyle(Pill()) }
+                    if up.step == .building || up.step == .checking { ProgressView().controlSize(.small) } else if up.info != nil { Button("Update") { up.install() }.buttonStyle(Pill(hot: true)) } else { Button("Check for update") { up.check(now: true) }.buttonStyle(Pill()) } }
+            }
+            HStack { Text("Developer: Chimezie").foregroundStyle(.secondary); Spacer(); Button("Quit Flash") { NSApp.terminate(nil) }.buttonStyle(Pill()) }
+        }.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20) }.font(.system(size: 13)).frame(width: 560, height: 600)
     }
+    private var version: String {
+        switch up.step { case .checking: return "Checking"; case .current: return "You have the latest version"; case .ready: return "Flash \(up.info?.version ?? "") is ready. \(up.info?.notes ?? "")"; case .building: return "Updating. Flash reopens by itself."; case .failed(let w): return w; case .none: return "Installed from your flash folder" }
+    }
+    private func usual(_ k: Kind) -> URL? { FileManager.default.urls(for: [.photos: .picturesDirectory, .videos: .moviesDirectory, .music: .musicDirectory, .documents: .documentDirectory][k]!, in: .userDomainMask).first }
     private func toggle(_ b: Binding<Bool>) -> some View { Toggle("", isOn: b).toggleStyle(.switch).tint(blue).labelsHidden() }
     private func card<C: View>(@ViewBuilder _ c: () -> C) -> some View { VStack(spacing: 0, content: c).padding(.horizontal, 16).padding(.vertical, 2).background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
     private func row<C: View>(_ a: String, _ b: String?, @ViewBuilder _ c: () -> C) -> some View {
-        HStack(spacing: 10) { VStack(alignment: .leading, spacing: 0) { Text(a).fontWeight(.semibold); if let b { Text(b).foregroundStyle(.secondary) } }; Spacer(minLength: 8); c() }.frame(minHeight: 54)
+        HStack(spacing: 10) { VStack(alignment: .leading, spacing: 0) { Text(a).fontWeight(.semibold); if let b { Text(b).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) } }; Spacer(minLength: 8); c() }.frame(minHeight: 54)
+    }
+}
+
+/// Everything the connection needs, with a button for whatever is wrong.
+struct DoctorView: View {
+    @ObservedObject var e: Engine
+    @ObservedObject var w: Wifi
+    @ObservedObject var s: Store
+    @ObservedObject var login = Login.shared
+    @Local private var tick = 0
+    private struct Test: Identifiable { var id: String { name }; var name: String, why: String, ok: Bool?, button = "Open Settings", go: () -> Void = {} }
+    private func open(_ p: String) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:\(p)")!) }
+    private var tests: [Test] {
+        _ = tick
+        let wifiOn = w.on, vpn = !Wifi.addresses("utun").isEmpty || !Wifi.addresses("ppp").isEmpty
+        let folder = FileManager.default.isWritableFile(atPath: s.folder.path)
+        var t = [
+            Test(name: "Bluetooth", why: e.bluetooth == .unauthorized ? "Not allowed. Turn it on for Flash." : e.bluetooth == .poweredOff ? "Off. Flash uses it to find your phone." : e.bluetooth == .poweredOn ? "On" : "Not started yet", ok: e.bluetooth == .poweredOn, button: e.bluetooth == .unknown ? "Turn on" : "Open Settings") { if e.bluetooth == .unknown { e.bluetoothOn() } else { open(e.bluetooth == .unauthorized ? "com.apple.preference.security?Privacy_Bluetooth" : "com.apple.BluetoothSettings") } },
+            Test(name: "Visible to your phone", why: e.visible ? "Yes, as \(e.name)" : "Your phone cannot find this Mac yet.", ok: e.visible, button: "Try again") { e.advertise() },
+            Test(name: "Wi-Fi", why: wifiOn == nil ? "This Mac has no Wi-Fi. Files can only move over a shared network." : wifiOn == true ? "On. It does not need to be connected." : "Off. Files travel over it.", ok: wifiOn == true, button: "Turn on") { w.turnOn() },
+            Test(name: "Location permission", why: w.allowed ? "Allowed" : "macOS needs this to join your phone directly.", ok: w.allowed, button: w.refused ? "Open Settings" : "Allow") { if w.refused { open("com.apple.preference.security?Privacy_LocationServices") } else { w.askLocation() } },
+            Test(name: "Save folder", why: folder ? s.folder.lastPathComponent : "Flash cannot save to \(s.folder.lastPathComponent).", ok: folder, button: "Settings") { NotificationCenter.default.post(name: .showSettings, object: nil) },
+            Test(name: s.phone?.name ?? "Your phone", why: s.phone == nil ? "Not paired yet" : e.lastSeen.map { "Last connected \(ago($0))" } ?? "Not connected since Flash opened. Send it something to test.", ok: s.phone == nil ? false : e.lastSeen == nil ? nil : true, button: "Set up") { NotificationCenter.default.post(name: .showSetup, object: nil) }]
+        if !login.on { t.append(Test(name: "Open at login", why: "Off, so Flash is not ready after a restart.", ok: nil, button: "Turn on") { login.set(true) }) }
+        if vpn { t.append(Test(name: "VPN", why: "A VPN may be active. If transfers fail, turn it off and try again.", ok: nil, button: "")) }
+        return t.filter { $0.ok == false } + t.filter { $0.ok != false }
+    }
+    var body: some View {
+        let t = tests, bad = t.filter { $0.ok == false }.count
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) { Text("Fix connection").font(.system(size: 24, weight: .bold)); Text(bad == 0 ? "Everything on this Mac looks right." : bad == 1 ? "One thing needs attention." : "\(bad) things need attention.").font(.system(size: 14)).foregroundStyle(.secondary) }
+            ScrollView { VStack(spacing: 0) { ForEach(t) { x in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 0) { Text(x.name).fontWeight(.semibold); Text(x.why).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                    Spacer(minLength: 8)
+                    if x.ok == true { Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.white).frame(width: 24, height: 24).background(blue, in: Circle()).accessibilityLabel("OK") }
+                    else if !x.button.isEmpty, x.ok == false || x.name == "Open at login" { Button(x.button, action: x.go).buttonStyle(Pill(hot: x.ok == false)) }
+                }.frame(minHeight: 52)
+                if x.id != t.last?.id { Divider() }
+            } }.padding(.horizontal, 16).padding(.vertical, 2).background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+            Text("To test everything, open Flash on your phone, then Settings, Fix connection, Test the connection.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }.font(.system(size: 13)).padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20).frame(width: 560, height: 600)
+            .onReceive(Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()) { _ in tick += 1 }
     }
 }

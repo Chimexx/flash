@@ -138,6 +138,27 @@ class CoreTest {
         assertNull(a); assertNull(b); val mb = z / ((System.nanoTime() - t) / 1e3); println("CODE SPEED %.0f MB/s".format(mb)); assertTrue(mb > 40)
     }
 
+    /** Cuts the connection at random places, over and over, until everything is across. */
+    @Test fun survivesManyRandomCuts() {
+        val rnd = Random(7); var cuts = 0
+        repeat(25) { n ->
+            val f = files("a$n.bin" to 1_500_000 + rnd.nextInt(900_000), "Trip/b" to rnd.nextInt(5), "Trip/c.jpg" to 700_000, "d" to CHUNK * 2); val box = Mem(); var tries = 0
+            while (!box.ended) {
+                val at = if (tries++ > 12) Long.MAX_VALUE else rnd.nextInt(1_200_000).toLong(); val far = rnd.nextBoolean(); var from = -1L
+                val (a, b) = run({ r, s -> Transfer.send(r, "t", f.map { it.second }) { x, _ -> if (from < 0) from = x; if (!far && x - from > at) s.close() } }, { r, s -> var g = -1L; Transfer.receive(r, box) { x, _ -> if (g < 0) g = x; if (far && x - g > at) s.close() } })
+                if (a != null || b != null) cuts++
+                assertTrue(tries < 30)
+            }
+            f.forEach { assertArrayEquals(it.first.second, box.done[Names.clean(it.first.first)]) }
+        }
+        println("CUTS $cuts"); assertTrue(cuts > 50)
+    }
+
+    @Test fun nothingIsSentTwiceAfterItArrived() {
+        val f = files("one" to 900_000); val box = object : Inbox by Mem() { override fun begin(id: String, print: String, count: Int, bytes: Long) = count to 0L; override fun open(index: Int, path: String, size: Long, modified: Long, mime: String, offset: Long) = throw IOException("sent again") }
+        val (a, b) = run({ r, _ -> Transfer.send(r, "t", f.map { it.second }) { _, _ -> } }, { r, _ -> Transfer.receive(r, box) { _, _ -> } }); assertNull(a); assertNull(b)
+    }
+
     @Test fun cancelReachesTheOtherSide() {
         val f = files("big" to 5_000_000); var n = 0L
         val (a, b) = run({ r, _ -> Transfer.send(r, "t", f.map { it.second }, { n > 1_000_000 }) { x, _ -> n = x } }, { r, _ -> Transfer.receive(r, Mem()) { _, _ -> } })

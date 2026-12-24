@@ -1,6 +1,6 @@
 name: Android
 on:
-  push: { paths: ["android/**", "protocol/**", ".github/workflows/android.yml"] }
+  push: { paths: ["android/**", "protocol/**", "version.json", ".github/workflows/android.yml"] }
   workflow_dispatch:
 permissions: { contents: write }
 jobs:
@@ -31,12 +31,18 @@ jobs:
           git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm "Unsigned build ${GITHUB_SHA::7}"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" unsigned-build
       - name: Publish Flash.apk
-        if: env.SIGNED == '1'
+        if: env.SIGNED == '1' && github.ref == 'refs/heads/master'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           cp app/build/outputs/apk/release/app-release.apk Flash.apk
-          gh release delete latest --cleanup-tag --yes --repo "$GITHUB_REPOSITORY" || true
-          gh release create latest Flash.apk --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Flash (latest build)" --notes "Build $GITHUB_RUN_NUMBER, commit ${GITHUB_SHA::7}"
+          python3 -c "import json,hashlib; j=json.load(open('../version.json')); d=open('Flash.apk','rb').read(); j.update(size=len(d), sha256=hashlib.sha256(d).hexdigest()); json.dump(j,open('version.json','w'))"
+          cat version.json
+          # The release stays in place, so phones checking for updates never find it missing. The app goes first, then the file that announces it.
+          gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create latest --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Flash" --notes ""
+          gh release upload latest Flash.apk --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload latest version.json --clobber --repo "$GITHUB_REPOSITORY"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          gh release edit latest --repo "$GITHUB_REPOSITORY" --title "Flash (latest build)" --notes "Build $GITHUB_RUN_NUMBER, commit ${GITHUB_SHA::7}"
   shots:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: android } }

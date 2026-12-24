@@ -7,6 +7,8 @@ plugins {
 val shots = providers.gradleProperty("shots").isPresent
 if (shots) apply(plugin = "app.cash.paparazzi")
 
+val about = groovy.json.JsonSlurper().parse(rootProject.file("../version.json")) as Map<*, *>
+
 android {
     namespace = "app.flash"
     compileSdk = 35
@@ -15,7 +17,8 @@ android {
         minSdk = 31
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        versionName = "${about["version"]}"
+        buildConfigField("int", "APP_BUILD", "${about["build"]}")
     }
     signingConfigs {
         create("release") {

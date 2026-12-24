@@ -60,19 +60,33 @@ object Items {
             if (exact >= 0) Outgoing(n, exact, time, mime) { off -> open(c, u, off) }
             else {
                 val f = File(File(c.cacheDir, "out/${job.id}").apply { mkdirs() }, used.size.toString())
-                (cr.openInputStream(u) ?: throw IOException("$n could not be opened")).use { i -> f.outputStream().use { i.copyTo(it, CHUNK) } }
+                (cr.openInputStream(u) ?: throw BadFile("$n could not be opened")).use { i -> f.outputStream().use { i.copyTo(it, CHUNK) } }
                 Outgoing(n, f.length(), time, mime) { off -> FileInputStream(f).apply { channel.position(off) } }
             }
         }.also { job.ready = it }
     }
     private fun open(c: Context, u: Uri, off: Long): InputStream {
-        val s = c.contentResolver.openInputStream(u) ?: throw IOException("file could not be opened")
+        val s = c.contentResolver.openInputStream(u) ?: throw BadFile("The file could not be opened")
         var left = off
-        while (left > 0) { val n = s.skip(left); if (n > 0) left -= n else { if (s.read() < 0) throw IOException("file changed"); left-- } }
+        while (left > 0) { val n = s.skip(left); if (n > 0) left -= n else { if (s.read() < 0) throw BadFile("The file changed"); left-- } }
         return s
     }
     fun forget(c: Context, job: Job) { File(c.cacheDir, "out/${job.id}").deleteRecursively() }
     fun ext(n: String) = n.substringAfterLast('.', "").uppercase().take(4).ifEmpty { "FILE" }
+}
+
+/** Which folder each type of file goes to. */
+enum class Kinds(val title: String, val own: String, val offAtFirst: Boolean) {
+    MEDIA("Photos and videos", "Gallery", false), MUSIC("Music and voice notes", "Music", true), DOCS("Documents", "Documents", true);
+    companion object {
+        private val docs = setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "rtf", "md", "pages", "numbers", "key", "epub", "odt", "ods", "odp")
+        fun of(type: String, name: String) = when { type.startsWith("image/") || type.startsWith("video/") -> MEDIA; type.startsWith("audio/") -> MUSIC; name.substringAfterLast('.', "").lowercase() in docs -> DOCS; else -> null }
+        fun place(type: String, name: String): Pair<Uri, String> {
+            val k = of(type, name); if (k == null || !Store.sorted(k)) return MediaStore.Downloads.EXTERNAL_CONTENT_URI to "Download/Flash"
+            return when (k) { MEDIA -> if (type.startsWith("image/")) MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "Pictures/Flash" else MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "Movies/Flash"
+                MUSIC -> MediaStore.Audio.Media.EXTERNAL_CONTENT_URI to "Music/Flash"; DOCS -> MediaStore.Files.getContentUri("external") to "Documents/Flash" }
+        }
+    }
 }
 
 /** Where a file sits on the phone, and showing it there. */
@@ -116,6 +130,8 @@ class Saver(private val c: Context) : Inbox {
     val saved get() = st.getJSONArray("done").let { a -> List(a.length()) { a.getJSONObject(it) } }
 
     override fun begin(id: String, print: String, count: Int, bytes: Long): Pair<Int, Long> {
+        // The last word got lost and the Mac asks again: everything is already here.
+        if (id == finished) { st = JSONObject().put("done", JSONArray()); return count to 0L }
         val free = Environment.getExternalStorageDirectory().usableSpace
         val old = Store.partial()
         if (old != null && old.optString("x") == id && old.optString("fp") == print && System.currentTimeMillis() - old.optLong("at") < 86_400_000) {
@@ -135,12 +151,7 @@ class Saver(private val c: Context) : Inbox {
         val type = mime.ifEmpty { android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream" }
         val u = current?.takeIf { offset > 0 } ?: run {
             current?.let { x -> runCatching { cr.delete(x, null, null) } }
-            val media = dir.isEmpty()
-            val (base, folder) = when {
-                media && type.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to "Pictures/Flash"
-                media && type.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to "Movies/Flash"
-                else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to "Download/Flash" + if (dir.isEmpty()) "" else "/$dir"
-            }
+            val (base, folder) = if (dir.isNotEmpty()) MediaStore.Downloads.EXTERNAL_CONTENT_URI to "Download/Flash/$dir" else Kinds.place(type, name)
             fun row(b: Uri, f: String, t: String) = cr.insert(b, ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name); put(MediaStore.MediaColumns.MIME_TYPE, t)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, f); put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -161,5 +172,6 @@ class Saver(private val c: Context) : Inbox {
         st.getJSONArray("done").put(JSONObject().put("uri", u.toString()).put("name", st.getString("name")).put("mime", st.getString("mime")))
         st.put("uri", ""); current = null; Store.partial(st)
     }
-    override fun end() { Store.partial(null) }
+    override fun end() { finished = st.optString("x", finished); Store.partial(null) }
+    private companion object { @Volatile var finished = "" }
 }

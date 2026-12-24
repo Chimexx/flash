@@ -13,6 +13,9 @@ import java.util.concurrent.TimeUnit
 @SuppressLint("MissingPermission")
 class Direct(private val c: Context) {
     private val p2p = c.getSystemService(WifiP2pManager::class.java)
+    lateinit var name: String; private set
+    lateinit var pass: String; private set
+    var mhz = 0; private set
     private val ch = p2p.initialize(c, Looper.getMainLooper(), null) ?: throw IOException("Wi-Fi Direct unavailable")
 
     private fun act(f: (WifiP2pManager.ActionListener) -> Unit): Int {
@@ -32,6 +35,7 @@ class Direct(private val c: Context) {
 
     /** Returns the channel frequency in MHz. */
     fun open(name: String, pass: String): Int {
+        this.name = name; this.pass = pass
         if (!c.getSystemService(WifiManager::class.java).isWifiEnabled) throw Trouble(Trouble.Kind.WIFI_OFF)
         close()
         var reason = 0
@@ -43,7 +47,7 @@ class Direct(private val c: Context) {
                 val end = System.currentTimeMillis() + 10_000
                 while (System.currentTimeMillis() < end) {
                     val g = group()
-                    if (g != null && g.networkName == name) return g.frequency
+                    if (g != null && g.networkName == name) { mhz = g.frequency; return mhz }
                     Thread.sleep(100)
                 }
             }
@@ -60,5 +64,7 @@ class Direct(private val c: Context) {
         while (group() != null && System.currentTimeMillis() < end) Thread.sleep(100)
     }
 
+    /** Removes a network Flash left open, for example after the phone ended it in the middle of a transfer. */
+    fun sweep() { runCatching { if (group()?.networkName?.startsWith("DIRECT-FL-") == true) close() }; release() }
     fun release() { ch.close() }
 }

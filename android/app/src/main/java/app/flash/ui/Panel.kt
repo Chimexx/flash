@@ -42,7 +42,7 @@ import app.flash.*
 }
 
 /** The glass panel shown over other apps. */
-@Composable fun PanelBody(l: Live, mac: String, thumbs: List<ImageBitmap> = emptyList(), cancel: () -> Unit, hide: () -> Unit, done: () -> Unit, main: () -> Unit) {
+@Composable fun PanelBody(l: Live, mac: String, thumbs: List<ImageBitmap> = emptyList(), cancel: () -> Unit, hide: () -> Unit, done: () -> Unit, main: () -> Unit, fix: () -> Unit = {}) {
     val p = LocalPal.current
     val trouble = if (l.phase == Phase.FAILED) Words.trouble(l) else null
     val head = trouble?.first ?: when (l.phase) { Phase.DONE -> if (l.toMac) "On your Mac" else "On your phone"; Phase.WAITING -> "Still looking for your Mac"; else -> if (l.toMac) "${l.title} to $mac" else "${l.title} from $mac" }
@@ -57,7 +57,8 @@ import app.flash.*
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) { T(head, 20, 700, lines = 2); T(sub, 15, color = p.soft, tab = true) }
         when (l.phase) {
             Phase.DONE -> Btn("Done", h = 50, size = 16, m = Modifier.fillMaxWidth(), f = done)
-            Phase.FAILED -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Btn(Words.button(l.trouble), h = 54, m = Modifier.fillMaxWidth(), f = main); Btn("Cancel", false, 50, 16, Modifier.fillMaxWidth(), f = cancel) }
+            Phase.FAILED -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Btn(Words.button(l.trouble), h = 54, m = Modifier.fillMaxWidth(), f = main); 
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Btn("Cancel", false, 50, 16, Modifier.weight(1f), f = cancel); if (l.trouble in listOf(Trouble.Kind.NOT_FOUND, Trouble.Kind.LOST, Trouble.Kind.JOIN, Trouble.Kind.NETWORK, Trouble.Kind.OTHER)) Btn("Fix connection", false, 50, 16, Modifier.weight(1f), f = fix) } }
             else -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Btn("Cancel", false, 50, 16, Modifier.weight(1f), f = cancel); Btn("Hide", false, 50, 16, Modifier.weight(1f), f = hide) }
         }
     }

@@ -10,7 +10,7 @@ final class Host<V: View>: NSHostingView<V> { override func acceptsFirstMouse(fo
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let e = Engine.shared, s = Store.shared
     private var item: NSStatusItem!, panel: KeyPanel!, host: NSHostingView<PanelView>!, outside: Any?, watch: [AnyCancellable] = []
-    private var setup: NSWindow?, settings: NSWindow?
+    private var setup: NSWindow?, settings: NSWindow?, doctor: NSWindow?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         s.applyTheme()
@@ -27,12 +27,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         c.addObserver(forName: .showPanel, object: nil, queue: .main) { [weak self] _ in self?.open() }
         c.addObserver(forName: .hidePanel, object: nil, queue: .main) { [weak self] _ in self?.close() }
         c.addObserver(forName: .showSetup, object: nil, queue: .main) { [weak self] _ in self?.showSetup() }
+        c.addObserver(forName: .showDoctor, object: nil, queue: .main) { [weak self] _ in self?.showDoctor() }
         c.addObserver(forName: .showSettings, object: nil, queue: .main) { [weak self] _ in self?.showSettings() }
         Publishers.Merge4(e.$live.map { _ in () }, e.$missed.map { _ in () }, e.$bluetooth.map { _ in () }, s.objectWillChange.map { _ in () })
             .receive(on: DispatchQueue.main).sink { [weak self] in self?.icon(); self?.place() }.store(in: &watch)
 
+        Publishers.Merge4(e.$finding.map { _ in () }, e.$phoneBuild.map { _ in () }, Update.shared.$step.map { _ in () }, Update.shared.$info.map { _ in () }).receive(on: DispatchQueue.main).sink { [weak self] in self?.place() }.store(in: &watch)
         NSApp.servicesProvider = self; NSUpdateDynamicServices()
-        e.start(); Hotkey.shared.start(); icon()
+        e.start(); Update.shared.start(); Hotkey.shared.start(); icon()
         if s.phone == nil { showSetup() }
     }
     func applicationWillTerminate(_ n: Notification) { e.wifi.quitting() }
@@ -59,7 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSAnimationContext.runAnimationGroup { $0.duration = 0.16; panel.animator().alphaValue = 1 }
         outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in self?.close() }
     }
-    private func close() { if let o = outside { NSEvent.removeMonitor(o); outside = nil }; panel.orderOut(nil); item.button?.highlight(false) }
+    private func close() { e.finding = false; if let o = outside { NSEvent.removeMonitor(o); outside = nil }; panel.orderOut(nil); item.button?.highlight(false) }
     private func place() {
         guard let b = item.button?.window?.frame, let scr = item.button?.window?.screen ?? NSScreen.main else { return }
         let z = host.fittingSize; let x = min(max(b.midX - z.width / 2, scr.visibleFrame.minX + 8), scr.visibleFrame.maxX - z.width - 8)
@@ -95,11 +97,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: Windows
 
     private func window<V: View>(_ v: V, _ t: String) -> NSWindow {
-        let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: 540), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        let w = NSWindow(contentRect: .init(x: 0, y: 0, width: 560, height: v is SetupView ? 540 : 600), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
         w.title = t; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.contentView = Host(rootView: v); w.delegate = self; w.center(); return w
     }
     private func front(_ w: NSWindow) { close(); NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil) }
     private func showSetup() { if s.phone == nil { e.pairing = .none }; if setup == nil { setup = window(SetupView(e: e, w: e.wifi) { [weak self] in self?.setup?.close(); self?.open() }, "") }; e.setupOpen = true; front(setup!) }
+    private func showDoctor() { if doctor == nil { doctor = window(DoctorView(e: e, w: e.wifi, s: s), "") }; front(doctor!) }
     private func showSettings() { if settings == nil { settings = window(SettingsView(s: s), "Flash settings") }; front(settings!) }
     func windowWillClose(_ n: Notification) { if n.object as? NSWindow === setup { setup = nil; e.setupOpen = false; e.pairing = .none } }
 
@@ -138,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func shots(_ dir: String) {
         let demo = NSTemporaryDirectory() + "flash-demo"; try? FileManager.default.createDirectory(atPath: demo, withIntermediateDirectories: true)
         for n in ["IMG_2041.jpg", "Voice note.m4a", "Trip plan.pdf"] { FileManager.default.createFile(atPath: "\(demo)/\(n)", contents: Data([0])) }
-        let t: [Past] = [Past(title: "IMG_2041.jpg", toPhone: false, time: Date().addingTimeInterval(-120), ext: "JPG", path: "\(demo)/IMG_2041.jpg", link: nil), Past(title: "Voice note.m4a", toPhone: false, time: Date().addingTimeInterval(-3700), ext: "M4A", path: "\(demo)/Voice note.m4a", link: nil), Past(title: "Trip plan.pdf", toPhone: true, time: Date().addingTimeInterval(-90_000), ext: "PDF", path: "\(demo)/Trip plan.pdf", link: nil)]
+        let t: [Past] = [Past(title: "IMG_2041.jpg", toPhone: false, time: Date().addingTimeInterval(-120), ext: "JPG", path: "\(demo)/IMG_2041.jpg", link: nil, paths: nil, text: nil), Past(title: "Voice note.m4a", toPhone: false, time: Date().addingTimeInterval(-3700), ext: "M4A", path: "\(demo)/Voice note.m4a", link: nil, paths: nil, text: nil), Past(title: "Trip plan.pdf", toPhone: true, time: Date().addingTimeInterval(-90_000), ext: "PDF", path: "\(demo)/Trip plan.pdf", link: nil, paths: nil, text: nil)]
         s.demo(t)
         func snap<V: View>(_ v: V, _ n: String, _ dark: Bool) {
             let glass = v is PanelView; let h = NSHostingView(rootView: v); let z = h.fittingSize
@@ -151,6 +154,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         for d in [false, true] {
             e.live = nil; snap(PanelView(e: e, s: s), "panel", d)
+            e.finding = true; e.only = 2; snap(PanelView(e: e, s: s), "search", d); e.finding = false; e.only = 0
+            Update.shared.demo(.ready, .init(version: "1.2", build: 99, notes: "Faster transfers.")); snap(PanelView(e: e, s: s), "update", d); Update.shared.demo(.none, nil)
+            snap(DoctorView(e: e, w: e.wifi, s: s), "doctor", d)
             e.live = Live(toPhone: true, title: "Budget.xlsx", ext: "XLSX", phase: .moving, sent: 13_200_000, total: 24_000_000, left: 1, speed: 24_000_000); snap(PanelView(e: e, s: s), "sending", d)
             e.live = Live(toPhone: false, title: "3 photos", ext: "JPG", phase: .done, total: 24, note: "Saved in Downloads"); snap(PanelView(e: e, s: s), "done", d)
             e.live = Live(toPhone: true, title: "Budget.xlsx", ext: "XLSX", phase: .failed, note: "Your phone did not answer. Unlock it, keep it close, then try again."); snap(PanelView(e: e, s: s), "failed", d)
@@ -161,6 +167,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 }
 
 let app = NSApplication.shared, delegate = AppDelegate()
+if CommandLine.arguments.contains("--update-now") {
+    // Used by the build checks: the same steps as the Update button, without a window.
+    print("UPDATE from build \(Update.build) in \(Update.source)"); app.setActivationPolicy(.accessory); Update.shared.install()
+    while case .building = Update.shared.step { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
+    print("UPDATE \(Update.shared.step)"); exit(1)
+}
 if CommandLine.arguments.contains("--clicks") { app.setActivationPolicy(.accessory); app.finishLaunching(); exit(delegate.clicks() ? 0 : 1) }
 if let i = CommandLine.arguments.firstIndex(of: "--shots"), CommandLine.arguments.count > i + 1 { app.setActivationPolicy(.accessory); delegate.shots(CommandLine.arguments[i + 1]); exit(0) }
 // Only one copy runs at a time.

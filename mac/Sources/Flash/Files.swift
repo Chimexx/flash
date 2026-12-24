@@ -4,11 +4,12 @@ import UniformTypeIdentifiers
 
 /// Something waiting to go to the phone.
 final class Job {
-    let id = hex(FlashCrypto.random(4)), files: [Outgoing], text: String?, title: String, ext: String, icon: NSImage?, source: String?
+    let id = hex(FlashCrypto.random(4)), files: [Outgoing], text: String?, title: String, ext: String, icon: NSImage?, sources: [String]
+    var source: String? { sources.first }
     var bytes: Int64 { files.reduce(0) { $0 + $1.size } }
 
     init(text t: String) {
-        files = []; text = String(t.prefix(20_000)); icon = nil; source = nil
+        files = []; text = String(t.prefix(20_000)); icon = nil; sources = []
         let link = Job.isLink(t); title = link ? "Link" : "Text"; ext = link ? "LINK" : "TEXT"
     }
     init(urls: [URL], data: [(String, Data)] = []) throws {
@@ -34,7 +35,7 @@ final class Job {
         guard !out.isEmpty else { throw Problem("There are no files to send") }
         files = out
         title = urls.count == 1 && data.isEmpty ? urls[0].lastPathComponent : Job.title(out)
-        ext = Job.ext(title); source = urls.first?.path; icon = urls.first.map { NSWorkspace.shared.icon(forFile: $0.path) }
+        ext = Job.ext(title); sources = urls.map(\.path); icon = urls.first.map { NSWorkspace.shared.icon(forFile: $0.path) }
     }
     static func isLink(_ t: String) -> Bool { t.trimmingCharacters(in: .whitespacesAndNewlines).range(of: "^https?://\\S+$", options: .regularExpression) != nil }
     static func mime(_ n: String) -> String { UTType(filenameExtension: (n as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream" }
@@ -63,15 +64,25 @@ final class Job {
 final class Saver: Inbox {
     private struct State: Codable { var x = "", fp = "", at = Date(), done: [String] = [], tops: [String: String] = [:], folder = "" }
     private var s = State(), name = "", time: Int64 = 0
-    private let folder: URL, fm = FileManager.default
+    private let folder: URL, places: [Kind: URL], fm = FileManager.default
+    private var type = "", again = false
+    /// The last delivery that arrived whole. If its confirmation got lost, the phone asks again, and nothing needs to be sent twice.
+    private static var finished = ""
+    var repeated: Bool { again }
     var saved: [URL] { s.done.map { URL(fileURLWithPath: $0) } }
+    /// Removes what is left of a transfer that was given up on more than a day ago.
+    static func sweep() {
+        guard let j = UserDefaults.standard.data(forKey: "partial"), let o = try? JSONDecoder().decode(State.self, from: j), Date().timeIntervalSince(o.at) > 86_400 else { return }
+        try? FileManager.default.removeItem(at: URL(fileURLWithPath: o.folder).appendingPathComponent(".flash-\(Names.clean(o.x))-\(o.done.count)")); UserDefaults.standard.removeObject(forKey: "partial")
+    }
     /// What to show in history: the file itself, or the folder it came in.
-    var top: URL? { s.tops.count == 1 ? folder.appendingPathComponent(s.tops.values.first!) : saved.first }
-    init(_ f: URL) { folder = f }
+    var top: URL? { s.tops.count == 1 && saved.count > 1 ? folder.appendingPathComponent(s.tops.values.first!) : saved.first }
+    init(_ f: URL, _ p: [Kind: URL] = [:]) { folder = f; places = p }
     private var part: URL { folder.appendingPathComponent(".flash-\(Names.clean(s.x))-\(s.done.count)") }
     private func keep() { UserDefaults.standard.set(try? JSONEncoder().encode(s), forKey: "partial") }
 
     func begin(id: String, print p: String, count: Int, bytes: Int64) throws -> (Int, Int64) {
+        if id == Saver.finished { again = true; return (count, 0) }
         if let j = UserDefaults.standard.data(forKey: "partial"), let o = try? JSONDecoder().decode(State.self, from: j) {
             s = o
             if o.x == id, o.fp == p, o.folder == folder.path, Date().timeIntervalSince(o.at) < 86_400 {
@@ -91,13 +102,15 @@ final class Saver: Inbox {
         func close() throws { try h.close() }
     }
     func open(index: Int, path: String, size: Int64, modified: Int64, mime: String, offset: Int64) throws -> Writer {
-        name = path; time = modified
+        name = path; time = modified; type = mime
         if !fm.fileExists(atPath: part.path) { guard fm.createFile(atPath: part.path, contents: nil) else { throw Problem("Flash cannot save to \(folder.lastPathComponent). Choose another folder in settings.") } }
         return try Out(part, offset)
     }
     func finish(index: Int) throws {
         var c = name.split(separator: "/").map(String.init); let first = c[0], from = part
-        let taken = { (n: String) in self.fm.fileExists(atPath: self.folder.appendingPathComponent(n).path) }
+        // Single files can have their own folder by type. Folders stay together.
+        let folder = c.count == 1 ? Kind.of(type, name).flatMap { k in places[k] }.flatMap { u in (try? fm.createDirectory(at: u, withIntermediateDirectories: true)) != nil ? u : nil } ?? self.folder : self.folder
+        let taken = { (n: String) in self.fm.fileExists(atPath: folder.appendingPathComponent(n).path) }
         if c.count > 1 { c[0] = s.tops[first] ?? Names.unique(first, taken); s.tops[first] = c[0] } else { c[0] = Names.unique(first, taken); s.tops[c[0]] = c[0] }
         var to = folder.appendingPathComponent(c.joined(separator: "/"))
         // The name is already clean, and this makes sure it can never land outside the folder.
@@ -108,5 +121,5 @@ final class Saver: Inbox {
         if time > 0 { try? fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: Double(time) / 1000)], ofItemAtPath: to.path) }
         s.done.append(to.path); keep()
     }
-    func end() { UserDefaults.standard.removeObject(forKey: "partial") }
+    func end() { if !again { Saver.finished = s.x }; UserDefaults.standard.removeObject(forKey: "partial") }
 }

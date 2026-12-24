@@ -147,6 +147,7 @@ object Words {
         Trouble.Kind.DECLINED -> "Not accepted on your Mac" to "Someone chose not to receive it."
         Trouble.Kind.MAC_FULL -> "Your Mac is full" to "Free some space, then try again."
         Trouble.Kind.PHONE_FULL -> "Your phone is full" to "Free some space, then send it again."
+        Trouble.Kind.FILE -> "That file could not be sent" to "${l.detail.trimEnd('.').ifEmpty { "It may have been moved or deleted" }}. Pick it again."
         Trouble.Kind.OLD_VERSION -> "Update Flash" to "Your phone and Mac have different versions."
         else -> "The connection dropped" to "Keep both devices close. Flash carries on from where it stopped."
     }
