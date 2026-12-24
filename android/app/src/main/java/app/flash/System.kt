@@ -39,7 +39,7 @@ object Wake {
         val waiting = System.currentTimeMillis() < Flash.waitUntil
         runCatching {
             runCatching { s.stopScan(pi) }
-            s.startScan(if (waiting) filters(WAKE, SERVICE) else filters(WAKE), ScanSettings.Builder().setScanMode(if (waiting || Store.always.value) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER).build(), pi)
+            s.startScan(if (waiting) filters(*CALLING, *HERE) else filters(*CALLING), ScanSettings.Builder().setScanMode(if (waiting || Store.always.value) ScanSettings.SCAN_MODE_BALANCED else ScanSettings.SCAN_MODE_LOW_POWER).build(), pi)
         }
     }
 }

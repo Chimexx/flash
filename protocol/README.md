@@ -2,6 +2,9 @@
 
 The Mac is always the Bluetooth LE peripheral and the TCP listener. The phone is always the central and always dials.
 
+**Adverts.** The Mac advertises the 16 bit id `F1A5` when it is there and `F1A6` when it has something to send.
+Short ids fit beside other apps' adverts. The GATT service is `F1A50011-5C0E-4B7A-9E55-0F1A5B000002`.
+
 **Bluetooth messages.** Split into chunks: one byte (1 = last chunk, 0 = more follow), then data. A joined message is
 `P` + JSON (plain, only for pairing and hello), or `E` + 8 byte counter + AES-256-GCM ciphertext and tag.
 GCM nonce = 4 zero bytes + the counter. Counters start at 0 and must go up by one.

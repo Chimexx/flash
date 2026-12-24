@@ -6,7 +6,8 @@ import SystemConfiguration
 import UserNotifications
 
 private let SERVICE = CBUUID(string: "F1A50011-5C0E-4B7A-9E55-0F1A5B000002")
-private let WAKE = CBUUID(string: "F1A50012-5C0E-4B7A-9E55-0F1A5B000002")
+// Short ids for adverts: they fit even when another app on this Mac is advertising too.
+private let HERE16 = CBUUID(string: "F1A5"), CALL16 = CBUUID(string: "F1A6")
 private let CTRL = CBUUID(string: "F1A50013-5C0E-4B7A-9E55-0F1A5B000002")
 private let EVT = CBUUID(string: "F1A50014-5C0E-4B7A-9E55-0F1A5B000002")
 
@@ -49,6 +50,8 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
 
     func start() {
         UNUserNotificationCenter.current().delegate = self
+        // The early test app competes for the same Bluetooth space.
+        NSRunningApplication.runningApplications(withBundleIdentifier: "app.flash.proof.mac").forEach { $0.terminate() }
         listener = try? Listener { [weak self] s in self?.serve(s) }
         work.async { self.wifi.recover() }
         if store.phone != nil || CBPeripheralManager.authorization == .allowedAlways { bluetoothOn() }
@@ -72,7 +75,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         p.add(s); advertise(); if !queue.isEmpty { wake() }
     }
     private var waking: Bool { wakeTimer != nil }
-    private func advertise() { guard let p = pm, p.state == .poweredOn else { return }; p.stopAdvertising(); p.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [waking ? WAKE : SERVICE]]) }
+    func advertise() { guard let p = pm, p.state == .poweredOn else { return }; p.stopAdvertising(); p.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [waking ? CALL16 : HERE16]]) }
 
     private func tell(_ j: JSON) {
         guard Thread.isMainThread else { DispatchQueue.main.async { self.tell(j) }; return }

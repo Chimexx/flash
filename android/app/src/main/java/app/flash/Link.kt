@@ -16,6 +16,11 @@ val SERVICE: UUID = UUID.fromString("F1A50011-5C0E-4B7A-9E55-0F1A5B000002")
 val WAKE: UUID = UUID.fromString("F1A50012-5C0E-4B7A-9E55-0F1A5B000002")
 val CTRL: UUID = UUID.fromString("F1A50013-5C0E-4B7A-9E55-0F1A5B000002")
 val EVT: UUID = UUID.fromString("F1A50014-5C0E-4B7A-9E55-0F1A5B000002")
+// Short ids for adverts: they fit even when another Mac app is advertising too. The long ones are from the first version.
+private val HERE16: UUID = UUID.fromString("0000F1A5-0000-1000-8000-00805F9B34FB")
+private val CALL16: UUID = UUID.fromString("0000F1A6-0000-1000-8000-00805F9B34FB")
+val HERE = arrayOf(HERE16, SERVICE)
+val CALLING = arrayOf(CALL16, WAKE)
 private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
 class Trouble(val kind: Kind, detail: String = kind.name) : IOException(detail) {
@@ -68,15 +73,41 @@ class Link(private val c: Context) {
         }
     }
 
+    /** What the last search saw, for a useful message when nothing is found. */
+    var seenDevices = 0; private set
+    private val notOurs = HashSet<String>()
+    /** The search itself ran out, as opposed to a device that turned out not to be ours. */
+    var missed = false; private set
+
+    /**
+     * Finds the Mac. When other Mac apps use Bluetooth too, macOS can push Flash's id into an area only Apple devices read.
+     * Such adverts are recognisable but nameless, so those devices are tried one by one if nothing better turns up.
+     */
     fun find(seconds: Long): BluetoothDevice {
         val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: throw Trouble(Trouble.Kind.BLUETOOTH_OFF)
         val found = LinkedBlockingQueue<BluetoothDevice>()
-        val scan = object : ScanCallback() { override fun onScanResult(type: Int, r: ScanResult) { found.add(r.device) }
-            override fun onScanFailed(code: Int) { android.util.Log.w("Flash", "scan failed $code") } }
-        scanner.startScan(filters(SERVICE, WAKE), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
+        val all = java.util.concurrent.ConcurrentHashMap<String, Boolean>(); val maybe = java.util.concurrent.ConcurrentHashMap<String, Pair<BluetoothDevice, Int>>()
+        @Volatile var failed = 0
+        val scan = object : ScanCallback() {
+            override fun onScanResult(type: Int, r: ScanResult) {
+                all[r.device.address] = true
+                val ids = r.scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()
+                if (ids.any { it in HERE || it in CALLING }) found.add(r.device)
+                else if (r.scanRecord?.getManufacturerSpecificData(0x004C)?.firstOrNull() == 1.toByte()) maybe[r.device.address] = r.device to r.rssi
+            }
+            override fun onScanFailed(code: Int) { failed = code; android.util.Log.w("Flash", "scan failed $code") }
+        }
+        // With the screen on everything is looked at; Android only allows filtered searches with it off.
+        val on = c.getSystemService(android.os.PowerManager::class.java).isInteractive
+        scanner.startScan(if (on) null else filters(*HERE, *CALLING), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scan)
         try {
-            repeat((seconds * 5).toInt()) { if (stopped) throw Cancelled(); found.poll(200, TimeUnit.MILLISECONDS)?.let { d -> return d } }
-            throw Trouble(Trouble.Kind.NOT_FOUND)
+            for (n in 1..(seconds * 5).toInt()) {
+                if (stopped) throw Cancelled()
+                found.poll(200, TimeUnit.MILLISECONDS)?.let { return it }
+                if (n > 25) maybe.values.filter { it.first.address !in notOurs }.maxByOrNull { it.second }?.let { return it.first }
+            }
+            seenDevices = all.size; missed = true
+            throw Trouble(Trouble.Kind.NOT_FOUND, if (failed != 0) "search refused, code $failed" else "${all.size}")
         } finally { runCatching { scanner.stopScan(scan) } }
     }
 
@@ -95,7 +126,7 @@ class Link(private val c: Context) {
                     // The phone may hold an old copy of the Mac's service list.
                     runCatching { g.javaClass.getMethod("refresh").invoke(g) }; Thread.sleep(600)
                     g.discoverServices(); step("services", 10)
-                    g.getService(SERVICE) ?: throw Trouble(Trouble.Kind.LOST, "Flash is not running on that Mac")
+                    g.getService(SERVICE) ?: run { notOurs += d.address; throw Trouble(Trouble.Kind.NOT_FOUND, "$seenDevices") }
                 }
                 ctrl = s.getCharacteristic(CTRL); val e = s.getCharacteristic(EVT)
                 g.setCharacteristicNotification(e, true)
@@ -103,7 +134,7 @@ class Link(private val c: Context) {
                 if (android.os.Build.VERSION.SDK_INT >= 33) g.writeDescriptor(x, on) else @Suppress("DEPRECATION") { x.value = on; g.writeDescriptor(x) }
                 step("notify", 5)
                 return
-            } catch (x: Cancelled) { throw x } catch (x: Exception) { last = x; drop(); Thread.sleep(400L * (n + 1)) }
+            } catch (x: Cancelled) { throw x } catch (x: Exception) { if (d.address in notOurs) { drop(); throw x }; last = x; drop(); Thread.sleep(400L * (n + 1)) }
         }
         throw last!!
     }
@@ -173,7 +204,7 @@ class Pairing(private val c: Context) {
             android.util.Log.w("Flash", "pairing: ${e.message}", e); link.close()
             val k = (e as? Trouble)?.kind
             if (k in listOf(Trouble.Kind.BLUETOOTH_OFF, Trouble.Kind.DECLINED, Trouble.Kind.OLD_VERSION) || System.currentTimeMillis() > end) throw e
-            if (mac != null && ++bad % 3 == 0) mac = null
+            if (k == Trouble.Kind.NOT_FOUND || (mac != null && ++bad % 3 == 0)) mac = null
             Thread.sleep(2000)
         }
     }

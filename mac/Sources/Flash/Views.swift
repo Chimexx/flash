@@ -219,7 +219,7 @@ struct SetupView: View {
                 item("Open at login", login.problem ?? "Optional, so Flash is always ready.", login.on, "Turn on") { login.set(true) }
             }.padding(.horizontal, 16).padding(.vertical, 4).background(cardFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             Spacer()
-            HStack { Text(btOK && w.allowed ? "Next, open Flash on your phone." : btOK ? "Allow Location to continue." : "Allow Bluetooth to continue.").foregroundStyle(.secondary); Spacer(); Button("Continue") { ready = true }.buttonStyle(Pill(hot: true)).disabled(!(btOK && w.allowed)) }
+            HStack { Text(btOK && w.allowed ? "Next, open Flash on your phone." : btOK ? "Allow Location to continue." : "Allow Bluetooth to continue.").foregroundStyle(.secondary); Spacer(); Button("Continue") { ready = true; e.advertise() }.buttonStyle(Pill(hot: true)).disabled(!(btOK && w.allowed)) }
         }.padding(.horizontal, 60).padding(.bottom, 24)
     }
     private func open(_ p: String) { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(p)")!) }

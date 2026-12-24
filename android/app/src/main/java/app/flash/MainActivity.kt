@@ -91,7 +91,10 @@ class MainActivity : ComponentActivity() {
     private fun work(f: (Pairing) -> Unit) { val p = pairing ?: return; thread { try { f(p) } catch (e: Cancelled) { } catch (e: Exception) { runOnUiThread { if (pairing === p) { val step = step; stopPairing(); macName = null; this@MainActivity.step = 2
         problem = when ((e as? Trouble)?.kind) {
             Trouble.Kind.BLUETOOTH_OFF -> "Bluetooth is off on your phone."
-            Trouble.Kind.NOT_FOUND -> "No Mac with Flash is visible over Bluetooth. On the Mac, check that Flash is open and Bluetooth is on and allowed."
+            Trouble.Kind.NOT_FOUND -> when (val n = e.message?.toIntOrNull()) {
+                null -> "Android refused the search (${e.message}). Turn Bluetooth off and on, then try again."
+                0 -> "Your phone cannot see any Bluetooth devices. Turn Bluetooth off and on, then try again."
+                else -> "Your phone sees $n Bluetooth devices, but not Flash. Turn Bluetooth off and on on the Mac, then try again." }
             Trouble.Kind.OLD_VERSION -> "${e.message} was found, but setup is not open there. Click the bolt in its menu bar, then Set up Flash."
             Trouble.Kind.DECLINED -> if (step == 3 || code.isNotEmpty()) "The numbers did not match. Try again." else "${e.message} is already paired. On the Mac, click the bolt, open settings and choose Unpair."
             Trouble.Kind.NOT_PAIRED -> "The numbers did not match. Try again."
@@ -104,7 +107,7 @@ class MainActivity : ComponentActivity() {
     private val seen = object : ScanCallback() { override fun onScanResult(t: Int, r: ScanResult) { Flash.nearby.value = System.currentTimeMillis() } }
     @SuppressLint("MissingPermission") private fun scan(on: Boolean) = runCatching {
         val s = getSystemService(BluetoothManager::class.java).adapter?.bluetoothLeScanner ?: return@runCatching
-        if (on && Store.mac.value != null) s.startScan(filters(SERVICE, WAKE), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), seen) else s.stopScan(seen)
+        if (on && Store.mac.value != null) s.startScan(filters(*HERE, *CALLING), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_BALANCED).build(), seen) else s.stopScan(seen)
     }
     override fun onResume() { super.onResume(); visible = true; checks++; scan(true); Wake.arm(this) }
     override fun onPause() { visible = false; scan(false); super.onPause() }
