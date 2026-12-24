@@ -41,7 +41,7 @@ class Shots {
     @Test fun home() {
         for (d in listOf(false, true)) {
             shot("6-home-$d", d) { Home("MacBook Air", true, past, null, mapOf("3 photos" to pics[0]), {}, {}, {}, {}) }
-            shot("7-settings-$d", d) { Settings("MacBook Air", "24 December", false, false, 0, "1.0", "On, last used today", {}, {}, {}, {}, {}) }
+            shot("7-settings-$d", d) { Settings("MacBook Air", "24 December", false, false, 0, "1.0", "On, last used today", "24 MB/s, direct, 5 GHz", {}, {}, {}, {}, {}) }
         }
     }
     @Test fun panel() {
