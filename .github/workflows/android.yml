@@ -26,8 +26,10 @@ jobs:
         run: gradle testReleaseUnitTest assembleRelease --no-daemon
       - name: Keep the unsigned build when there is no signing secret
         if: env.SIGNED != '1'
-        uses: actions/upload-artifact@v4
-        with: { name: unsigned, path: android/app/build/outputs/apk/release/app-release-unsigned.apk }
+        run: |
+          mkdir -p /tmp/u && cp app/build/outputs/apk/release/app-release-unsigned.apk /tmp/u/ && cd /tmp/u && git init -q && git checkout -q -b unsigned-build
+          git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm "Unsigned build ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" unsigned-build
       - name: Publish Flash.apk
         if: env.SIGNED == '1'
         env: { GH_TOKEN: "${{ github.token }}" }
