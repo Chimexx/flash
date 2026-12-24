@@ -1,0 +1,43 @@
+name: Picker
+on: { push: { branches: [picker-test2] } }
+permissions: { contents: write }
+jobs:
+  look:
+    runs-on: macos-26
+    steps:
+      - run: |
+          mkdir -p /tmp/o && cd /tmp && cat > p.swift <<'S'
+          import AppKit
+          let mode = CommandLine.arguments[2]
+          let a = NSApplication.shared; a.setActivationPolicy(mode.contains("regular") ? .regular : .accessory); a.finishLaunching(); a.activate(ignoringOtherApps: true)
+          if mode.contains("controls") {
+            let w = NSWindow(contentRect: NSRect(x: 200, y: 300, width: 500, height: 200), styleMask: [.titled, .closable], backing: .buffered, defer: false); w.title = "Controls"
+            let b = NSButton(title: "Send", target: nil, action: nil); b.frame = NSRect(x: 20, y: 20, width: 100, height: 32); b.keyEquivalent = "\r"
+            let s = NSSearchField(frame: NSRect(x: 140, y: 20, width: 200, height: 32)); let p = NSPopUpButton(frame: NSRect(x: 20, y: 80, width: 200, height: 32)); p.addItem(withTitle: "Applications"); let t = NSSwitch(frame: NSRect(x: 260, y: 80, width: 60, height: 32)); t.state = .on
+            for v in [b, s, p, t] as [NSView] { w.contentView!.addSubview(v) }; w.makeKeyAndOrderFront(nil)
+          } else {
+            let o = NSOpenPanel(); o.canChooseDirectories = true; o.prompt = "Send"; o.directoryURL = URL(fileURLWithPath: "/Applications")
+            if mode.contains("sheet") { let w = NSWindow(contentRect: NSRect(x: 60, y: 150, width: 900, height: 550), styleMask: [.titled], backing: .buffered, defer: false); w.makeKeyAndOrderFront(nil); o.beginSheetModal(for: w) { _ in } } else { o.begin { _ in } }
+          }
+          RunLoop.main.run(until: Date().addingTimeInterval(5)); a.activate(ignoringOtherApps: true); RunLoop.main.run(until: Date().addingTimeInterval(2))
+          print(mode, "active", a.isActive, "key", a.keyWindow.map { "\(type(of: $0))" } ?? "-")
+          let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-x", CommandLine.arguments[1]]; try! p.run(); p.waitUntilExit(); exit(0)
+          S
+          pack() { mkdir -p $1.app/Contents/MacOS; cp $2 $1.app/Contents/MacOS/$1; /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string t.$1" -c "Add :CFBundleExecutable string $1" -c "Add :CFBundlePackageType string APPL" -c "Add :NSHighResolutionCapable bool true" $1.app/Contents/Info.plist; codesign -f -s - $1.app 2>/dev/null; vtool -show-build $1.app/Contents/MacOS/$1 | grep sdk; for m in $3; do open -n -W --stdout /tmp/o/$1-$m.txt $1.app --args /tmp/o/$1-$m.png $m; cat /tmp/o/$1-$m.txt; done; }
+          swiftc -target arm64-apple-macos14.0 p.swift -o new; vtool -set-build-version macos 14.0 15.5 -replace -output old new
+          pack New new "controls accessory regular sheet-regular"; pack Old old "controls accessory regular sheet-regular"
+          defaults write -g AppleInterfaceStyle Dark; osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true' || true; sleep 2
+          open -n -W New.app --args /tmp/o/New-dark.png accessory; open -n -W Old.app --args /tmp/o/Old-dark.png accessory
+          C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; vtool -show-build "$C" | grep -m1 sdk; F="$(ls -d "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/"[0-9]*)"; vtool -show-build "$F/Google Chrome Framework" | grep -m1 sdk
+          vtool -show-build /Applications/Firefox.app/Contents/MacOS/firefox | grep -m1 sdk || true
+          echo '<input type=file id=f>' > /tmp/f.html
+          "$C" --no-first-run --no-default-browser-check --user-data-dir=/tmp/cp --remote-debugging-port=9333 --remote-allow-origins='*' file:///tmp/f.html >/dev/null 2>&1 & sleep 12
+          pip3 install --break-system-packages -q websocket-client
+          python3 - <<'P'
+          import json,urllib.request,websocket,time
+          t=[x for x in json.load(urllib.request.urlopen("http://127.0.0.1:9333/json")) if x["type"]=="page" and "f.html" in x["url"]][0]
+          w=websocket.create_connection(t["webSocketDebuggerUrl"]); w.send(json.dumps({"id":1,"method":"Page.bringToFront"})); w.recv()
+          w.send(json.dumps({"id":2,"method":"Runtime.evaluate","params":{"expression":"document.getElementById('f').click()","userGesture":True}})); print(w.recv()[:200]); time.sleep(6)
+          P
+          osascript -e 'tell application "Google Chrome" to activate' || true; sleep 2; screencapture -x /tmp/o/Chrome.png
+          cd o && git init -q && git checkout -q -b "picker-look" && git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm x && git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" "picker-look"
