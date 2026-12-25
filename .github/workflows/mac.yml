@@ -32,7 +32,8 @@ jobs:
         run: |
           echo "LABEL $(sw_vers -productVersion) tools $(xcrun --show-sdk-version) flash $(otool -l /Applications/Flash.app/Contents/MacOS/Flash | awk '$1=="sdk"{print $2; exit}') share $(otool -l /Applications/Flash.app/Contents/PlugIns/FlashShare.appex/Contents/MacOS/FlashShare | awk '$1=="sdk"{print $2; exit}')"
           cp -R /Applications/Flash.app /tmp/Old.app; xcrun vtool -set-build-version macos 14.0 14.0 -replace -output /tmp/f /tmp/Old.app/Contents/MacOS/Flash && mv /tmp/f /tmp/Old.app/Contents/MacOS/Flash; chmod +x /tmp/Old.app/Contents/MacOS/Flash; codesign -f -s - /tmp/Old.app
-          open -n -W /Applications/Flash.app --args --picker /tmp/shots/picker-new.png; open -n -W /tmp/Old.app --args --picker /tmp/shots/picker-old.png; rm -rf /tmp/Old.app
+          open -n /Applications/Flash.app --args --picker; sleep 9; screencapture -x /tmp/shots/picker-new.png; sleep 8
+          open -n /tmp/Old.app --args --picker; sleep 9; screencapture -x /tmp/shots/picker-old.png; sleep 8; rm -rf /tmp/Old.app
       - name: Builds with only the Command Line Tools, like on a Mac without Xcode
         run: |
           export DEVELOPER_DIR=/Library/Developer/CommandLineTools; ls $DEVELOPER_DIR/SDKs $DEVELOPER_DIR/usr/bin/vtool || true
