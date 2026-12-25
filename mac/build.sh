@@ -21,6 +21,16 @@ iconutil -c icns Resources/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.i
 swiftc -O -parse-as-library -application-extension -module-name FlashShare -target "$(uname -m)-apple-macos14.0" \
   Share/Share.swift -o "$EXT/Contents/MacOS/FlashShare" -framework AppKit -Xlinker -e -Xlinker _NSExtensionMain
 cp Share/Info.plist "$EXT/Contents/Info.plist"
+# macOS picks the look of system windows, such as the file picker, from the SDK version noted in the app. The Command Line Tools
+# can note the oldest supported macOS there instead, which gives an old look, so write down the one that was really used.
+SDK="$(xcrun --sdk macosx --show-sdk-version)"
+modern() {
+  local have; have="$(otool -l "$1" | awk '$1=="sdk"{print $2; exit}')"
+  [ "$have" = "$SDK" ] && return 0
+  xcrun vtool -set-build-version macos 14.0 "$SDK" -replace -output "$1.new" "$1" 2>/dev/null && mv "$1.new" "$1" && chmod +x "$1" && echo "SDK label: $have, corrected to $SDK" && return 0
+  rm -f "$1.new"; echo "Note: could not correct the SDK label ($have), so system windows may look older"
+}
+modern "$APP/Contents/MacOS/Flash"; modern "$EXT/Contents/MacOS/FlashShare"
 cp "$APP/Contents/Resources/AppIcon.icns" "$EXT/Contents/Resources/"
 
 seal() {

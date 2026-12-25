@@ -1,5 +1,5 @@
 {
-  "version": "1.2",
-  "build": 31,
-  "notes": "Small files over Bluetooth, previews before accepting, sounds, and a warning before long sends."
+  "version": "1.2.1",
+  "build": 32,
+  "notes": "The Mac file picker now has the current macOS look."
 }

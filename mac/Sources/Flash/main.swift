@@ -176,6 +176,13 @@ if CommandLine.arguments.contains("--update-now") {
     while case .building = Update.shared.step { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
     print("UPDATE \(Update.shared.step)"); exit(1)
 }
+if let i = CommandLine.arguments.firstIndex(of: "--picker"), CommandLine.arguments.count > i + 1 {
+    // Used by the build checks: a picture of the file picker, opened the way the app does.
+    app.setActivationPolicy(.accessory); app.finishLaunching(); NSApp.activate(ignoringOtherApps: true)
+    let o = NSOpenPanel(); o.allowsMultipleSelection = true; o.canChooseDirectories = true; o.prompt = "Send"; o.directoryURL = URL(fileURLWithPath: "/Applications"); o.begin { _ in }
+    RunLoop.main.run(until: Date().addingTimeInterval(6)); print("PICKER active \(NSApp.isActive)")
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); p.arguments = ["-x", CommandLine.arguments[i + 1]]; try? p.run(); p.waitUntilExit(); exit(0)
+}
 if CommandLine.arguments.contains("--clicks") { app.setActivationPolicy(.accessory); app.finishLaunching(); exit(delegate.clicks() ? 0 : 1) }
 if let i = CommandLine.arguments.firstIndex(of: "--shots"), CommandLine.arguments.count > i + 1 { app.setActivationPolicy(.accessory); delegate.shots(CommandLine.arguments[i + 1]); exit(0) }
 // Only one copy runs at a time.
