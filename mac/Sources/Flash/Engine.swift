@@ -304,7 +304,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     private func open(_ f: [URL]) {
         let p = f.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
         guard !p.isEmpty, p.count == f.count, p.count <= 10, let app = NSWorkspace.shared.urlForApplication(toOpen: p[0]) else { return }
-        NSWorkspace.shared.open(p, withApplicationAt: app, configuration: .init())
+        NSWorkspace.shared.open(p, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 
     /// The connection ended, or the phone said goodbye.
