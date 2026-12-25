@@ -205,7 +205,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
             }
             // Files sent from here: say so before a long one takes the Mac offline. It goes on by itself if nobody is looking.
             let secs = m.number("secs") ?? 0, long = secs >= 60 && down != nil && up == nil && wifi.online, busy = Wifi.busy
-            if store.askWifi && (busy || long) { live?.phase = .askWifi; live?.note = busy ? "" : "Off Wi-Fi for about \((secs + 30) / 60) min. Starts by itself in 15 s."; question(after: busy ? 85 : 15, busy ? false : true) { [self] ok in if ok { live?.phase = .connecting; live?.note = ""; start() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { start() }
+            if store.askWifi && (busy || long) { live?.phase = .askWifi; live?.note = busy ? "" : "About \((secs + 30) / 60) min offline.\nStarts in 15 s."; question(after: busy ? 85 : 15, busy ? false : true) { [self] ok in if ok { live?.phase = .connecting; live?.note = ""; start() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { start() }
         // The phone is done but stays connected for a moment, so the next file starts straight away.
         case "idle": idle = true; if !queue.isEmpty { more() }
         case "cancel": halt(); live = nil

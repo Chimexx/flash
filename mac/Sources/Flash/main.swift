@@ -161,7 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             e.live = Live(toPhone: false, title: "3 photos", ext: "JPG", phase: .done, total: 24, note: "Saved in Downloads"); snap(PanelView(e: e, s: s), "done", d)
             let art = NSImage(size: NSSize(width: 160, height: 160), flipped: false) { r in NSColor(red: 0.95, green: 0.6, blue: 0.36, alpha: 1).setFill(); r.fill(); NSColor(red: 0.18, green: 0.34, blue: 0.45, alpha: 1).setFill(); NSRect(x: 0, y: 0, width: 160, height: 64).fill(); return true }
             e.live = Live(toPhone: false, title: "IMG_2041.jpg", ext: "JPG", phase: .askReceive, total: 3_400_000, icon: Thumbs.small(art).flatMap { NSImage(data: $0) }); snap(PanelView(e: e, s: s), "ask", d)
-            e.live = Live(toPhone: true, title: "Holiday.mov", ext: "MOV", phase: .askWifi, total: 3_400_000_000, note: "Off Wi-Fi for about 3 min. Starts by itself in 15 s."); snap(PanelView(e: e, s: s), "long", d)
+            e.live = Live(toPhone: true, title: "Holiday.mov", ext: "MOV", phase: .askWifi, total: 3_400_000_000, note: "About 3 min offline.\nStarts in 15 s."); snap(PanelView(e: e, s: s), "long", d)
             e.live = Live(toPhone: true, title: "Budget.xlsx", ext: "XLSX", phase: .failed, note: "Your phone did not answer. Unlock it, keep it close, then try again."); snap(PanelView(e: e, s: s), "failed", d)
             e.pairing = .none; snap(SetupView(e: e, w: e.wifi) {}, "setup", d); e.pairing = .digits("482913", "S21+"); snap(SetupView(e: e, w: e.wifi) {}, "digits", d); e.pairing = .done; snap(SetupView(e: e, w: e.wifi) {}, "paired", d)
             snap(SettingsView(s: s), "settings", d)

@@ -216,7 +216,7 @@ struct PanelView: View {
             }.frame(maxHeight: .infinity).animation(.easeOut(duration: 0.3), value: l.part).animation(.spring(response: 0.35, dampingFraction: 0.55), value: l.phase == .done)
         }
     }
-    private func head(_ l: Live) -> String { switch l.phase { case .done: return l.toPhone ? "On your phone" : l.title; case .askReceive: return "Receive \(l.title)?"; case .askWifi: return "Pause your Wi-Fi?"; default: return l.title } }
+    private func head(_ l: Live) -> String { switch l.phase { case .done: return l.toPhone ? "On your phone" : l.title; case .askWifi: return "Pause your Wi-Fi?"; default: return l.title } }
     private func sub(_ l: Live) -> String {
         switch l.phase {
         case .looking: return l.note.isEmpty ? "Looking for your phone" : l.note
