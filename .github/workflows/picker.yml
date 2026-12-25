@@ -1,10 +1,12 @@
 name: Picker
 on: { push: { branches: [picker-look2] } }
 permissions: { contents: write }
+concurrency: { group: picker, cancel-in-progress: true }
 jobs:
   look:
     strategy: { fail-fast: false, matrix: { os: [xcode-27, macos-26] } }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 9
     steps:
       - run: |
           set +e; mkdir -p /tmp/o && cd /tmp; for k in reduceTransparency increaseContrast; do echo "$k $(defaults read com.apple.universalaccess $k 2>&1 | tail -1)"; done; system_profiler SPDisplaysDataType | grep -iE "chip|metal|resolution"
@@ -32,12 +34,12 @@ jobs:
           echo '<input type=file id=f>' > /tmp/f.html
           open -n "$C" --args --no-first-run --no-default-browser-check --user-data-dir=/tmp/cp --remote-debugging-port=9333 '--remote-allow-origins=*' file:///tmp/f.html; sleep 15
           python3 -m venv /tmp/v; /tmp/v/bin/pip -q install websocket-client
-          /tmp/v/bin/python - <<'P'
+          perl -e "alarm 40; exec @ARGV" /tmp/v/bin/python - <<'P'
           import json,urllib.request,websocket,time
           l=json.load(urllib.request.urlopen("http://127.0.0.1:9333/json")); print([x["url"] for x in l][:5])
           t=[x for x in l if x["type"]=="page" and "f.html" in x["url"]][0]
-          w=websocket.create_connection(t["webSocketDebuggerUrl"]); w.send(json.dumps({"id":1,"method":"Page.bringToFront"})); w.recv()
-          w.send(json.dumps({"id":2,"method":"Runtime.evaluate","params":{"expression":"document.getElementById('f').click()","userGesture":True}})); print(w.recv()[:200]); time.sleep(4)
+          w=websocket.create_connection(t["webSocketDebuggerUrl"],timeout=8); w.send(json.dumps({"id":1,"method":"Page.bringToFront"})); w.recv()
+          w.send(json.dumps({"id":2,"method":"Runtime.evaluate","params":{"expression":"document.getElementById('f').click()","userGesture":True}})); time.sleep(5)
           P
           sleep 3; screencapture -x o/Chrome.png
           cd o && git init -q && git checkout -q -b "picker-${{ matrix.os }}" && git add -A && git -c user.name=ci -c user.email=ci@example.com commit -qm x && git push -q -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" "picker-${{ matrix.os }}"
