@@ -74,6 +74,12 @@ object Store {
     /** The version on the Mac, as it said itself. */
     val macBuild = MutableStateFlow(0)
     fun macBuild(v: Int) { macBuild.value = v; p.edit().putInt("macBuild", v).apply() }
+    /** What each shared Wi-Fi managed last time, in bytes a second. Slow ones are given another chance after six hours. */
+    fun net(k: String): Long? = runCatching { JSONObject(p.getString("nets", "{}")!!).optJSONObject(k)?.takeIf { System.currentTimeMillis() - it.getLong("at") < (if (it.getLong("r") < 12_000_000) 6 else 14 * 24) * 3_600_000L }?.getLong("r") }.getOrNull()
+    fun net(k: String, rate: Long) { runCatching {
+        val j = JSONObject(p.getString("nets", "{}")!!).put(k, JSONObject().put("r", rate).put("at", System.currentTimeMillis()))
+        while (j.length() > 20) j.remove(j.keys().asSequence().minBy { j.getJSONObject(it).getLong("at") })
+        p.edit().putString("nets", j.toString()).apply() } }
     fun long(k: String) = p.getLong(k, 0); fun long(k: String, v: Long) { p.edit().putLong(k, v).apply() }
     fun partial(): JSONObject? = p.getString("partial", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     fun partial(j: JSONObject?) { p.edit().apply { if (j == null) remove("partial") else putString("partial", j.toString()) }.commit() }

@@ -16,6 +16,10 @@ final class Wifi: NSObject, ObservableObject, CLLocationManagerDelegate {
     func locationManagerDidChangeAuthorization(_ m: CLLocationManager) { DispatchQueue.main.async { self.allowed = m.authorizationStatus == .authorizedAlways } }
     var refused: Bool { loc.authorizationStatus == .denied || loc.authorizationStatus == .restricted }
     var on: Bool? { iface?.powerOn() }
+    /// Names the network without giving its name away. Empty when there is none, or macOS does not say.
+    var mark: String { guard let s = iface?.ssid(), !s.hasPrefix("DIRECT-FL-") else { return "" }; return String(hex(FlashCrypto.hash(Data(s.utf8))).prefix(12)) }
+    /// Leaving would cost the Mac its network.
+    var online: Bool { ownIP }
     func turnOn() { try? iface?.setPower(true) }
     func askLocation() { loc.requestWhenInUseAuthorization(); loc.startUpdatingLocation(); DispatchQueue.main.asyncAfter(deadline: .now() + 30) { self.loc.stopUpdatingLocation() } }
 

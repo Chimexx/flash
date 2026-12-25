@@ -133,7 +133,8 @@ object Notes {
         if (link) { val v = PendingIntent.getActivity(c, id * 10 + 7, Intent(Intent.ACTION_VIEW, Uri.parse(t.trim())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE); b.setContentIntent(v).addAction(act("Open", v)) } else b.setContentIntent(copy)
         nm(c).notify(id, b.addAction(act("Copy", copy)).build())
     }
-    fun ask(c: Context, title: String, from: String) = nm(c).notify(3, base(c).setAutoCancel(false).setContentTitle("Receive $title?").setContentText("From $from")
+    fun ask(c: Context, title: String, from: String, bytes: Long, pic: android.graphics.Bitmap?) = nm(c).notify(3, base(c).setAutoCancel(false).setContentTitle("Receive $title?").setContentText(if (bytes > 0) "From $from, ${size(bytes)}" else "From $from")
+        .apply { if (pic != null) setLargeIcon(Icon.createWithBitmap(pic)) }
         .addAction(act("Receive", ActionReceiver.pending(c, "yes", null))).addAction(act("No", ActionReceiver.pending(c, "no", null))).setTimeoutAfter(90_000).build())
     fun clearAsk(c: Context) = nm(c).cancel(3)
     fun trouble(c: Context, l: Live) {

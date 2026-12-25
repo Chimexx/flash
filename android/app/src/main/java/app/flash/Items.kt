@@ -29,6 +29,15 @@ class Job(val files: List<Uri> = emptyList(), val text: String? = null, val test
 }
 
 object Items {
+    /** A small picture of the first file, as text that fits in a Bluetooth message. */
+    fun picture(c: Context, j: Job): String? = runCatching {
+        val u = j.files.firstOrNull() ?: return null
+        val b = c.contentResolver.loadThumbnail(u, android.util.Size(160, 160), null)
+        val o = ByteArrayOutputStream(); b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 60, o)
+        if (o.size() > 30_000) null else android.util.Base64.encodeToString(o.toByteArray(), android.util.Base64.NO_WRAP)
+    }.getOrNull()
+    fun picture(s: String?): android.graphics.Bitmap? = runCatching { if (s.isNullOrEmpty() || s.length > 60_000) null else android.util.Base64.decode(s, android.util.Base64.DEFAULT).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull()
+
     fun title(f: List<Pair<String, String>>): String = when {
         f.size == 1 -> f[0].first.substringAfterLast('/')
         f.isNotEmpty() && f.all { it.second.startsWith("image/") } -> "${f.size} photos"

@@ -28,12 +28,14 @@ final class Store: ObservableObject {
     func set(_ u: URL?, for k: Kind) { folders[k.rawValue] = u?.path; d.set(folders, forKey: "folders") }
     @Published var ask: Bool { didSet { d.set(ask, forKey: "ask") } }
     @Published var askWifi: Bool { didSet { d.set(askWifi, forKey: "askWifi") } }
+    @Published var openArrivals: Bool { didSet { d.set(openArrivals, forKey: "openArrivals") } }
+    @Published var sounds: Bool { didSet { d.set(sounds, forKey: "sounds") } }
     @Published var theme: Int { didSet { d.set(theme, forKey: "theme"); applyTheme() } }
 
     private init() {
-        d.register(defaults: ["askWifi": true])
+        d.register(defaults: ["askWifi": true, "sounds": true])
         folder = d.string(forKey: "folder").map { URL(fileURLWithPath: $0) } ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
-        ask = d.bool(forKey: "ask"); askWifi = d.bool(forKey: "askWifi"); theme = d.integer(forKey: "theme")
+        ask = d.bool(forKey: "ask"); askWifi = d.bool(forKey: "askWifi"); theme = d.integer(forKey: "theme"); openArrivals = d.bool(forKey: "openArrivals"); sounds = d.bool(forKey: "sounds")
         if let j = d.data(forKey: "phone"), let p = try? JSONDecoder().decode(Phone.self, from: j), let s = Store.keychain(p.id) { phone = p; secret = s }
         if let j = d.data(forKey: "past"), let p = try? JSONDecoder().decode([Past].self, from: j) { past = p }
     }

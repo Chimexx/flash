@@ -80,14 +80,14 @@ object Transfer {
         return Crypto.hex(d.digest().copyOf(16))
     }
 
-    fun send(r: Records, id: String, files: List<Outgoing>, stop: () -> Boolean = { false }, progress: (Long, Int) -> Unit) {
+    fun send(r: Records, id: String, files: List<Outgoing>, stop: () -> Boolean = { false }, chunk: Int = CHUNK, progress: (Long, Int) -> Unit) {
         r.json(JSONObject().put("t", "begin").put("x", id).put("n", files.size).put("bytes", files.sumOf { it.size }).put("fp", print(files)))
         val from = r.nextJson()
         val first = from.getInt("i"); var off = from.getLong("off")
         if (first !in 0..files.size || off < 0 || (first < files.size && off > files[first].size)) throw IOException("bad resume point")
         var sent = files.take(first).sumOf { it.size } + off
         progress(sent, first)
-        val buf = ByteArray(CHUNK)
+        val buf = ByteArray(chunk)
         for (i in first until files.size) {
             val f = files[i]
             r.json(JSONObject().put("t", "f").put("i", i).put("p", f.path).put("s", f.size).put("m", f.modified).put("k", f.mime).put("a", sent))

@@ -11,8 +11,11 @@ private let quiet: Int32 = 0
 
 public let chunkSize = 256 * 1024
 
+/// Something that carries bytes both ways: a network socket, or a Bluetooth channel.
+public protocol Carrier: AnyObject { func read(_ n: Int) throws -> Data; func write(_ d: Data) throws; func stop() }
+
 /// A connected TCP socket. Closing it from another thread stops a blocked read or write.
-public final class Socket {
+public final class Socket: Carrier {
     private let fd: Int32
     private let lock = NSLock()
     private var open = true
@@ -78,8 +81,8 @@ public final class Listener {
 
 /// Encrypted records over a socket.
 public final class Records {
-    private let s: Socket, out: Sealer, inn: Sealer
-    public init(_ s: Socket, out: Data, in i: Data) { self.s = s; self.out = Sealer(out); inn = Sealer(i) }
+    private let s: Carrier, out: Sealer, inn: Sealer
+    public init(_ s: Carrier, out: Data, in i: Data) { self.s = s; self.out = Sealer(out); inn = Sealer(i) }
     private func put(_ type: UInt8, _ d: Data) throws {
         guard d.count <= chunkSize else { throw Problem("record too long") }
         var p = Data(capacity: d.count + 1); p.append(type); p.append(d)
@@ -131,7 +134,7 @@ public enum Transfer {
         hex(FlashCrypto.hash(Data(f.map { "\($0.path)\n\($0.size)\n\($0.modified)\n" }.joined().utf8)).prefix(16))
     }
 
-    public static func send(_ r: Records, id: String, files: [Outgoing], stop: () -> Bool = { false }, progress: (Int64, Int) -> Void) throws {
+    public static func send(_ r: Records, id: String, files: [Outgoing], chunk: Int = chunkSize, stop: () -> Bool = { false }, progress: (Int64, Int) -> Void) throws {
         try r.json(["t": "begin", "x": id, "n": files.count, "bytes": files.reduce(0) { $0 + $1.size }, "fp": print(files)])
         let from = try r.nextJson()
         guard let i0 = from.number("i"), var off = from.number("off"), i0 >= 0, i0 <= files.count, off >= 0,
@@ -146,7 +149,7 @@ public enum Transfer {
                 let read = try f.open(off)
                 while left > 0 {
                     if stop() { try r.json(["t": "cancel"]); throw Cancelled() }
-                    let want = Int(min(left, Int64(chunkSize)))
+                    let want = Int(min(left, Int64(chunk)))
                     let d = try read(want)
                     guard d.count == want else { throw Problem("\((f.path as NSString).lastPathComponent) changed while sending") }
                     try r.data(d); left -= Int64(want); sent += Int64(want); progress(sent, i)

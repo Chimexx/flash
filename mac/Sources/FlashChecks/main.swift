@@ -121,4 +121,32 @@ check("cancel reaches the other side") {
     let (a, b) = try run({ r, _ in try Transfer.send(r, id: "t", files: f.map(\.1), stop: { n > 1_000_000 }) { x, _ in n = x } }, { r in try Transfer.receive(r, into: Mem()) { _, _ in } })
     try yes(a is Cancelled && b is Cancelled, "\(String(describing: a)) \(String(describing: b))")
 }
+#if canImport(Darwin)
+/// Two carriers joined by small pipes, like the two ends of a Bluetooth channel.
+func channel() -> (StreamCarrier, StreamCarrier) {
+    var i1: InputStream?, o1: OutputStream?, i2: InputStream?, o2: OutputStream?
+    Stream.getBoundStreams(withBufferSize: 512, inputStream: &i1, outputStream: &o1); Stream.getBoundStreams(withBufferSize: 512, inputStream: &i2, outputStream: &o2)
+    return (StreamCarrier(i1!, o2!, timeout: 5), StreamCarrier(i2!, o1!, timeout: 5))
+}
+func over(_ tx: @escaping (Records, StreamCarrier) throws -> Void, _ rx: @escaping (Records) throws -> Void) -> (Error?, Error?) {
+    let k1 = Data(repeating: 3, count: 32), k2 = Data(repeating: 4, count: 32), sem = DispatchSemaphore(value: 0), (a, b) = channel(); var e1: Error?, e2: Error?
+    Thread.detachNewThread { do { try rx(Records(b, out: k2, in: k1)) } catch { e2 = error }; b.stop(); sem.signal() }
+    do { try tx(Records(a, out: k1, in: k2), a) } catch { e1 = error }; a.stop(); sem.wait(); return (e1, e2)
+}
+check("small files over a bluetooth channel") {
+    for _ in 0..<5 {
+        let f = [file("a.pdf", 600_001), file("empty", 0), file("b.jpg", 8192), file("c", 1)], box = Mem()
+        let (a, b) = over({ r, _ in try Transfer.send(r, id: "t", files: f.map(\.1), chunk: 8192) { _, _ in } }, { r in try Transfer.receive(r, into: box) { _, _ in } })
+        try yes(a == nil && b == nil && box.ended, "\(String(describing: a)) \(String(describing: b))")
+        for x in f { try yes(box.done[x.1.path] == x.0, x.1.path) }
+    }
+}
+check("a bluetooth channel that drops is noticed and resumed") {
+    let f = [file("one", 100_000), file("two", 400_000)], box = Mem()
+    let (a, b) = over({ r, s in try Transfer.send(r, id: "t", files: f.map(\.1), chunk: 8192) { n, _ in if n > 250_000 { s.stop() } } }, { r in try Transfer.receive(r, into: box) { _, _ in } })
+    try yes(a != nil && b != nil && box.count == 1, "cut \(box.count)")
+    let (c, d) = over({ r, _ in try Transfer.send(r, id: "t", files: f.map(\.1), chunk: 8192) { _, _ in } }, { r in try Transfer.receive(r, into: box) { _, _ in } })
+    try yes(c == nil && d == nil && box.resumedAt > 0, "resume"); for x in f { try yes(box.done[x.1.path] == x.0, x.1.path) }
+}
+#endif
 print(bad == 0 ? "ALL PASS" : "\(bad) FAILED"); exit(bad == 0 ? 0 : 1)

@@ -3,6 +3,7 @@ import Combine
 import CoreBluetooth
 import FlashCore
 import SystemConfiguration
+import UniformTypeIdentifiers
 import UserNotifications
 
 private let SERVICE = CBUUID(string: "F1A50011-5C0E-4B7A-9E55-0F1A5B000002")
@@ -43,7 +44,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     private var accepted: String?, idle = false, heard = 0.0, guardian: Timer?
     var busy: Bool { central != nil && !idle || joined }
     @Published var phoneBuild = UserDefaults.standard.integer(forKey: "phoneBuild")
-    private var listener: Listener?
+    private var listener: Listener?, psm = 0
     private let work = DispatchQueue(label: "flash.work")
     private var queue: [Job] = [], wakeTimer: Timer?, clear: Timer?, activity: NSObjectProtocol?
 
@@ -52,7 +53,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     // one connection
     private var nP = Data(), session: Session?, up: JSON?, down: Job?, joined = false, askTimer: Timer?, afterAsk: ((Bool) -> Void)?
     private let lock = NSLock()
-    private var tcp: (Data, Data, Bool, Job?)?, socket: Socket?, stopFlag = false
+    private var tcp: (Data, Data, Bool, Job?)?, socket: Carrier?, stopFlag = false
     private var stopping: Bool { lock.lock(); defer { lock.unlock() }; return stopFlag }
 
     func start() {
@@ -86,7 +87,13 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         evt = CBMutableCharacteristic(type: EVT, properties: [.notify], value: nil, permissions: [.readable])
         let c = CBMutableCharacteristic(type: CTRL, properties: [.write], value: nil, permissions: [.writeable])
         let s = CBMutableService(type: SERVICE, primary: true); s.characteristics = [c, evt]
-        p.add(s); advertise(); if !queue.isEmpty { wake() }
+        psm = 0; p.publishL2CAPChannel(withEncryption: false); p.add(s); advertise(); if !queue.isEmpty { wake() }
+    }
+    // Small files go over this Bluetooth channel, so the Mac keeps its Wi-Fi. Flash encrypts everything itself.
+    func peripheralManager(_ p: CBPeripheralManager, didPublishL2CAPChannel n: CBL2CAPPSM, error: Error?) { psm = error == nil ? Int(n) : 0; if let error { NSLog("Flash: no Bluetooth channel: %@", error.localizedDescription) } }
+    func peripheralManager(_ p: CBPeripheralManager, didOpen ch: CBL2CAPChannel?, error: Error?) {
+        guard let ch, let i = ch.inputStream, let o = ch.outputStream else { return }
+        let s = StreamCarrier(i, o, keep: ch); Thread.detachNewThread { [weak self] in self?.serve(s, radio: true); s.stop() }
     }
     private var waking: Bool { wakeTimer != nil }
     func advertise() { guard let p = pm, p.state == .poweredOn else { return }; p.stopAdvertising(); p.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [waking ? CALL16 : HERE16]]) }
@@ -172,12 +179,14 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
             if up != nil, let free = try? store.folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage, free > 0, bytes > free - 200_000_000 { tell(["ev": "no", "kind": "MAC_FULL"]); return }
             // A transfer that changes route or reconnects was already accepted.
             let ask = store.ask && up != nil && (accepted == nil || accepted != up?.text("x"))
-            var s: JSON = ["ev": "state", "name": name, "ips": Wifi.addresses("en").prefix(4).joined(separator: ","), "port": listener?.port ?? 0, "ask": ask, "hold": 1, "build": Update.build]
-            if let j = down { var x: JSON = ["x": j.id, "title": j.title, "bytes": j.bytes, "n": j.files.count]; if let t = j.text { x["text"] = t }; s["down"] = x }
+            var s: JSON = ["ev": "state", "name": name, "ips": Wifi.addresses("en").prefix(4).joined(separator: ","), "port": listener?.port ?? 0, "ask": ask, "hold": 1, "build": Update.build, "psm": psm, "net": wifi.mark, "wifi": wifi.online && !joined]
+            if let j = down { var x: JSON = ["x": j.id, "title": j.title, "bytes": j.bytes, "n": j.files.count]; if let t = j.text { x["text"] = t }; if m.flag("ask"), let d = j.pic, d.count < 30_000 { x["pic"] = d.base64EncodedString() }; s["down"] = x }
             tell(s)
             if let u = up { show(false, u.text("title") ?? "Files", bytes, ask ? .askReceive : .connecting) } else if let j = down { show(true, j) }
             let go = { [self] in if let t = up?.text("text") { received(t); tell(["ev": "got"]) } }
             if ask { question { [self] ok in if ok { accepted = up?.text("x"); live?.phase = .connecting; tell(["ev": "yes"]); go() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { go() }
+        // A picture of what the phone wants to send, while the question is on screen.
+        case "pic": if live?.phase == .askReceive, let t = m.text("jpg"), t.count < 60_000, let d = Data(base64Encoded: t), let i = NSImage(data: d) { live?.icon = i }
         case "got": if let j = down { finished(j) }
         case "refuse": if let j = down { queue.removeAll { $0 === j }; down = nil; fail("Not accepted on your phone") }
         case "go":
@@ -194,7 +203,9 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
                     catch is Cancelled {} catch { tell(["ev": "no", "kind": "JOIN", "why": "\(error)"]); DispatchQueue.main.async { self.fail(self.wifi.allowed ? "Could not join your phone's network" : "Allow Location for Flash in System Settings, then try again") } }
                 }
             }
-            if store.askWifi && Wifi.busy { live?.phase = .askWifi; question { [self] ok in if ok { live?.phase = .connecting; start() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { start() }
+            // Files sent from here: say so before a long one takes the Mac offline. It goes on by itself if nobody is looking.
+            let secs = m.number("secs") ?? 0, long = secs >= 60 && down != nil && up == nil && wifi.online, busy = Wifi.busy
+            if store.askWifi && (busy || long) { live?.phase = .askWifi; live?.note = busy ? "" : "Off Wi-Fi for about \((secs + 30) / 60) min. Starts by itself in 15 s."; question(after: busy ? 85 : 15, busy ? false : true) { [self] ok in if ok { live?.phase = .connecting; live?.note = ""; start() } else { tell(["ev": "no", "kind": "DECLINED"]); live = nil } } } else { start() }
         // The phone is done but stays connected for a moment, so the next file starts straight away.
         case "idle": idle = true; if !queue.isEmpty { more() }
         case "cancel": halt(); live = nil
@@ -204,20 +215,20 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
     }
 
     private func more() { idle = false; if let j = queue.first { show(true, j); live?.viaPhone = joined }; tell(["ev": "more"]) }
-    private func question(_ f: @escaping (Bool) -> Void) {
+    private func question(after s: Double = 85, _ otherwise: Bool = false, _ f: @escaping (Bool) -> Void) {
         afterAsk = f; NotificationCenter.default.post(name: .showPanel, object: nil)
-        askTimer = Timer.scheduledTimer(withTimeInterval: 85, repeats: false) { [weak self] _ in self?.reply(false) }
+        askTimer = Timer.scheduledTimer(withTimeInterval: s, repeats: false) { [weak self] _ in self?.reply(otherwise) }
     }
     func reply(_ ok: Bool) { askTimer?.invalidate(); let f = afterAsk; afterAsk = nil; f?(ok) }
 
     // MARK: Moving files
 
-    private func serve(_ s: Socket) {
+    private func serve(_ s: Carrier, radio: Bool = false) {
         var t: (Data, Data, Bool, Job?)?
         for _ in 0..<30 { lock.lock(); t = tcp; tcp = nil; if t != nil { socket = s }; lock.unlock(); if t != nil { break }; usleep(100_000) }
         guard let (o, i, isUp, job) = t else { s.stop(); return }
         // Bluetooth shares the radio, so it steps back while files move.
-        DispatchQueue.main.async { [self] in if let c = central { pm?.setDesiredConnectionLatency(.high, for: c) } }
+        DispatchQueue.main.async { [self] in if !radio, let c = central { pm?.setDesiredConnectionLatency(.high, for: c) } }
         let r = Records(s, out: o, in: i)
         do {
             if isUp {
@@ -228,7 +239,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
             if let j = job {
                 DispatchQueue.main.sync { show(true, j); live?.viaPhone = joined }
                 let m = Meter(self)
-                try Transfer.send(r, id: j.id, files: j.files, stop: { self.stopping }) { n, _ in m.at(n) }
+                try Transfer.send(r, id: j.id, files: j.files, chunk: radio ? 8192 : chunkSize, stop: { self.stopping }) { n, _ in m.at(n) }
                 DispatchQueue.main.async { self.finished(j, m.average) }
             }
         } catch {
@@ -273,18 +284,27 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         if b.repeated { done("Saved"); return }
         let t = live?.title ?? "Files", n = live?.total ?? 0
         store.add(Past(title: t, toPhone: false, time: Date(), ext: Job.ext(b.saved.first?.lastPathComponent ?? ""), path: b.top?.path, link: nil, paths: b.saved.prefix(100).map(\.path), text: nil))
+        chime("Glass"); if store.openArrivals { open(b.saved) }
         done("Saved in \((b.top?.deletingLastPathComponent() ?? store.folder).lastPathComponent)" + (n > 5_000_000 && rate > 0 ? ", \(pace(rate))" : ""))
         notify(t.contains(" ") && b.saved.count > 1 ? "\(t) arrived" : t, "From \(store.phone?.name ?? "your phone"), \(size(n))", ["path": b.top?.path ?? ""], "file")
     }
     private func finished(_ j: Job, _ rate: Int64 = 0) {
-        queue.removeAll { $0 === j }; down = nil
+        queue.removeAll { $0 === j }; down = nil; chime("Pop")
         store.add(Past(title: j.text.map { String($0.prefix(60)) } ?? j.title, toPhone: true, time: Date(), ext: j.ext, path: j.source, link: j.text.flatMap { Job.isLink($0) ? $0.trimmingCharacters(in: .whitespacesAndNewlines) : nil }, paths: j.sources, text: j.text))
         done(j.text == nil ? "Saved in Downloads/Flash or Gallery" + (j.bytes > 5_000_000 && rate > 0 ? ", \(pace(rate))" : "") : "Sent")
     }
     private func received(_ raw: String) {
-        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines), from = store.phone?.name ?? "your phone"
-        if Job.isLink(t) { store.add(Past(title: t.replacingOccurrences(of: "^https?://", with: "", options: .regularExpression), toPhone: false, time: Date(), ext: "LINK", path: nil, link: t, paths: nil, text: t)); notify("Link from \(from)", t, ["link": t], "link"); done("Open it from Recent") }
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines), from = store.phone?.name ?? "your phone"; chime("Glass")
+        if Job.isLink(t) { store.add(Past(title: t.replacingOccurrences(of: "^https?://", with: "", options: .regularExpression), toPhone: false, time: Date(), ext: "LINK", path: nil, link: t, paths: nil, text: t)); notify("Link from \(from)", t, ["link": t], "link"); if store.openArrivals, let u = URL(string: t) { NSWorkspace.shared.open(u); done("Opened") } else { done("Open it from Recent") } }
         else { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(raw, forType: .string); store.add(Past(title: String(t.prefix(60)), toPhone: false, time: Date(), ext: "TEXT", path: nil, link: nil, paths: nil, text: raw)); notify("Text from \(from)", "Copied, ready to paste", ["text": raw], "text"); done("Copied, ready to paste") }
+    }
+
+    private func chime(_ n: String) { if store.sounds { NSSound(named: n)?.play() } }
+    /// Only pictures, and only a handful: nothing that arrives should ever start a program.
+    private func open(_ f: [URL]) {
+        let p = f.filter { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }
+        guard !p.isEmpty, p.count == f.count, p.count <= 10, let app = NSWorkspace.shared.urlForApplication(toOpen: p[0]) else { return }
+        NSWorkspace.shared.open(p, withApplicationAt: app, configuration: .init())
     }
 
     /// The connection ended, or the phone said goodbye.

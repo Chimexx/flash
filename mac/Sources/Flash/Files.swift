@@ -4,7 +4,10 @@ import UniformTypeIdentifiers
 
 /// Something waiting to go to the phone.
 final class Job {
-    let id = hex(FlashCrypto.random(4)), files: [Outgoing], text: String?, title: String, ext: String, icon: NSImage?, sources: [String]
+    let id = hex(FlashCrypto.random(4)), files: [Outgoing], text: String?, title: String, ext: String, sources: [String]
+    private(set) var icon: NSImage?
+    /// A small picture of what is inside, for the other side to look at before accepting.
+    private(set) var pic: Data?
     var source: String? { sources.first }
     var bytes: Int64 { files.reduce(0) { $0 + $1.size } }
 
@@ -36,6 +39,7 @@ final class Job {
         files = out
         title = urls.count == 1 && data.isEmpty ? urls[0].lastPathComponent : Job.title(out)
         ext = Job.ext(title); sources = urls.map(\.path); icon = urls.first.map { NSWorkspace.shared.icon(forFile: $0.path) }
+        if let u = urls.first { Task { @MainActor [weak self] in if let i = await Thumbs.make(u.path), let self { self.icon = i; self.pic = Thumbs.small(i) } } }
     }
     static func isLink(_ t: String) -> Bool { t.trimmingCharacters(in: .whitespacesAndNewlines).range(of: "^https?://\\S+$", options: .regularExpression) != nil }
     static func mime(_ n: String) -> String { UTType(filenameExtension: (n as NSString).pathExtension)?.preferredMIMEType ?? "application/octet-stream" }

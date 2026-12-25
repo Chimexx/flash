@@ -8,6 +8,14 @@ enum Thumbs {
         let r = QLThumbnailGenerator.Request(fileAt: URL(fileURLWithPath: path), size: CGSize(width: 72, height: 72), scale: 2, representationTypes: .all)
         return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: r).nsImage
     }
+    /// A light JPEG, small enough to go over Bluetooth in a moment.
+    static func small(_ i: NSImage, _ side: CGFloat = 160) -> Data? {
+        let k = side / max(i.size.width, i.size.height, 1), w = max(1, Int(i.size.width * k)), h = max(1, Int(i.size.height * k))
+        guard let b = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: b); NSColor.white.setFill(); NSRect(x: 0, y: 0, width: w, height: h).fill()
+        i.draw(in: NSRect(x: 0, y: 0, width: w, height: h)); return b.representation(using: .jpeg, properties: [.compressionFactor: 0.6])
+    }
 }
 
 final class Login: ObservableObject {

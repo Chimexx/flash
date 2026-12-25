@@ -1,5 +1,5 @@
 {
-  "version": "1.1",
-  "build": 30,
-  "notes": "Updates from inside the app, faster repeat transfers, search in Recent and a connection check."
+  "version": "1.2",
+  "build": 31,
+  "notes": "Small files over Bluetooth, previews before accepting, sounds, and a warning before long sends."
 }

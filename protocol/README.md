@@ -28,3 +28,15 @@ sends `more` and the phone answers with `hi`. `go` carries `k`, the number of th
 key names end in a space and `k` (`tcp p2m 1`), so no key is ever used with the same counter twice.
 If a receiver is offered a transfer id it has already finished, it answers `from {i: n}` and nothing is sent again.
 `hi` and `state` carry `build`, the version of each app.
+
+**Small files over Bluetooth.** `state` carries `psm`, the number of an L2CAP channel on the Mac, or 0. When no Wi-Fi is
+shared and everything together fits in about ten seconds of Bluetooth (1 MB until the speed is known), the phone sends `go`
+and opens that channel instead of a TCP connection. The same encrypted records run over it, with the same keys, in 8 KB pieces.
+If the channel cannot be opened, the phone goes on with its own network as usual.
+
+**Previews.** `hi` and `state` carry `ask` when that side asks before receiving. The Mac then puts a small JPEG in
+`down.pic` (base64). The phone sends `{op: pic, jpg}` while the question is on the Mac's screen.
+
+**Long sends.** `state` carries `wifi` (the Mac has a network it would lose) and `net` (a short hash of its name, so the phone
+can remember how fast that network is). `join` carries `secs`, the expected time. From 60 s on, the side that is sending
+shows a warning, and goes on by itself after 15 s.

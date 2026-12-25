@@ -53,6 +53,7 @@ class Shots {
             shot("9-done-$d", d) { over(d, live.copy(phase = Phase.DONE)) }
             shot("10-wifi-$d", d) { over(d, live.copy(phase = Phase.FAILED, trouble = Trouble.Kind.WIFI_OFF)) }
             shot("15-lost-$d", d) { over(d, live.copy(phase = Phase.FAILED, trouble = Trouble.Kind.LOST)) }
+            shot("16-offline-$d", d) { over(d, live.copy(phase = Phase.OFFLINE, left = 3)) }
             shot("11-asleep-$d", d) { over(d, live.copy(phase = Phase.WAITING)) }
         }
     }

@@ -186,7 +186,10 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 if l.toPhone { LaptopShape(w: 38) } else { PhoneShape(w: 18) }
-                if l.phase == .askReceive || l.phase == .askWifi { Line().stroke(Color.secondary, style: StrokeStyle(lineWidth: 3, dash: [5, 6])).frame(height: 3) } else { travel(l) }
+                if l.phase == .askReceive || l.phase == .askWifi {
+                    Line().stroke(Color.secondary, style: StrokeStyle(lineWidth: 3, dash: [5, 6])).frame(height: 3)
+                        .overlay { if l.phase == .askReceive, let i = l.icon { Image(nsImage: i).resizable().aspectRatio(contentMode: .fill).frame(width: 46, height: 46).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous)).shadow(color: .black.opacity(0.25), radius: 4, y: 2).transition(.scale(scale: 0.6).combined(with: .opacity)).accessibilityLabel("Preview") } }
+                        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: l.icon != nil) } else { travel(l) }
                 if l.toPhone { PhoneShape(w: 18) } else { LaptopShape(w: 38) }
             }.frame(height: 46)
             Spacer(minLength: 0)
@@ -207,10 +210,10 @@ struct PanelView: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.primary.opacity(0.12)).frame(height: 4); Capsule().fill(blue).frame(width: g.size.width * l.part, height: 4)
-                Group { if let i = l.icon { Image(nsImage: i).resizable().frame(width: 42, height: 42) } else { tileColor(l.ext).frame(width: 34, height: 40).overlay(Text(l.ext).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)).clipShape(RoundedRectangle(cornerRadius: 6)) } }
-                    .overlay(alignment: .bottomTrailing) { if l.phase == .done { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, blue).font(.system(size: 18)).offset(x: 5, y: 3) } }
+                Group { if let i = l.icon { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).frame(width: 42, height: 42) } else { tileColor(l.ext).frame(width: 34, height: 40).overlay(Text(l.ext).font(.system(size: 9, weight: .bold)).foregroundStyle(.white)).clipShape(RoundedRectangle(cornerRadius: 6)) } }
+                    .overlay(alignment: .bottomTrailing) { if l.phase == .done { Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, blue).font(.system(size: 18)).offset(x: 5, y: 3).transition(.scale(scale: 0.2).combined(with: .opacity)) } }
                     .shadow(color: .black.opacity(0.25), radius: 4, y: 2).offset(x: (g.size.width - 42) * l.part)
-            }.frame(maxHeight: .infinity).animation(.linear(duration: 0.12), value: l.part)
+            }.frame(maxHeight: .infinity).animation(.easeOut(duration: 0.3), value: l.part).animation(.spring(response: 0.35, dampingFraction: 0.55), value: l.phase == .done)
         }
     }
     private func head(_ l: Live) -> String { switch l.phase { case .done: return l.toPhone ? "On your phone" : l.title; case .askReceive: return "Receive \(l.title)?"; case .askWifi: return "Pause your Wi-Fi?"; default: return l.title } }
@@ -223,7 +226,7 @@ struct PanelView: View {
             return "\(size(l.sent)) of \(size(l.total))\n" + [l.speed > 0 ? pace(l.speed) : nil, time].compactMap { $0 }.joined(separator: ", ")
         case .done, .failed: return l.note
         case .askReceive: return "\(size(l.total)) from \(s.phone?.name ?? "your phone")"
-        case .askWifi: return "A call or VPN is active"
+        case .askWifi: return l.note.isEmpty ? "A call or VPN is active" : l.note
         }
     }
     private func row(_ p: Past) -> some View {
@@ -339,7 +342,9 @@ struct SettingsView: View {
                         Button("Change") { let o = NSOpenPanel(); o.canChooseFiles = false; o.canChooseDirectories = true; o.canCreateDirectories = true; o.directoryURL = s.folder(for: k) ?? usual(k); if o.runModal() == .OK, let u = o.url { s.set(u, for: k) } }.buttonStyle(Pill())
                     }.padding(.leading, 16); Divider() } }
                 row("Ask before receiving", nil) { toggle($s.ask) }; Divider()
-                row("Ask before pausing Wi-Fi", "Only when a call or VPN is active") { toggle($s.askWifi) }
+                row("Ask before pausing Wi-Fi", "For a call, a VPN, or a send of over a minute") { toggle($s.askWifi) }; Divider()
+                row("Open links and photos when they arrive", nil) { toggle($s.openArrivals) }; Divider()
+                row("Sounds", "When something arrives or is sent") { toggle($s.sounds) }
             }
             card {
                 row("Open at login", login.problem) { toggle(Binding(get: { login.on }, set: { login.set($0) })) }; Divider()
