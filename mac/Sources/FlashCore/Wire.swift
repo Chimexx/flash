@@ -81,6 +81,26 @@ public enum Names {
         let c = p.unicodeScalars.split(separator: "/").map { String($0) }.filter { $0 != "." && $0 != ".." }.map(part).filter { !$0.isEmpty }
         return c.isEmpty ? "file" : c.joined(separator: "/")
     }
+    /// A name to read on screen; the file keeps its own. App files lose their package and build details, and long names are cut in the middle.
+    public static func show(_ n: String, _ max: Int = 30) -> String {
+        let plain = { (c: Character) in c.isASCII && (c.isLetter || c.isNumber) }
+        var stem = n, ext = ""
+        if let d = n.lastIndex(of: "."), d > n.startIndex { let e = String(n[n.index(after: d)...]); if (1...5).contains(e.count), e.allSatisfy(plain) { ext = e; stem = String(n[..<d]) } }
+        if ["apk", "apks", "apkm", "xapk"].contains(ext.lowercased()) {
+            let id = String(stem.prefix { !"_- (".contains($0) }); var seg = id.components(separatedBy: ".")
+            let tops: Set = ["com", "org", "net", "io", "dev", "app", "de", "me", "co", "ai", "tv", "uk", "fr", "eu", "in", "xyz"]
+            if seg.count >= 2, seg.count > 2 || tops.contains(seg[0]), seg.allSatisfy({ $0.first.map { $0.isASCII && $0.isLetter } ?? false }) {
+                while seg.count > 2, ["android", "app", "mobile", "client", "main", "release"].contains(seg.last!.lowercased()) { seg.removeLast() }
+                let v = String(stem.dropFirst(id.count).drop { "_- (v".contains($0) }.prefix { $0.isASCII && $0.isNumber || $0 == "." }).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+                let w = seg.last!; return [w.prefix(1).uppercased() + w.dropFirst(), v].filter { !$0.isEmpty }.joined(separator: " ")
+            }
+        }
+        if n.count <= max { return n }
+        let trim = { (s: Substring) in String(s).trimmingCharacters(in: .whitespaces) }
+        if ext.isEmpty { return trim(n.prefix(max - 1)) + "…" }
+        let keep = max - 2 - ext.count, front = keep * 2 / 3
+        return trim(stem.prefix(front)) + "…" + trim(stem.suffix(keep - front)) + "." + ext
+    }
     public static func unique(_ n: String, _ taken: (String) -> Bool) -> String {
         if !taken(n) { return n }
         var stem = n, ext = ""

@@ -1,5 +1,6 @@
 package app.flash.ui
 
+import app.flash.core.Names
 import android.net.Uri
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
@@ -109,7 +110,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
             Spacer(Modifier.height(16.dp))
         }
         if (live != null) item { Column(Modifier.fillMaxWidth().tap(f = panel).clip(RoundedCornerShape(28.dp)).background(p.card).padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Journey(live); T(if (live.phase == Phase.FAILED) Words.trouble(live).first else live.title, 16, 600, lines = 1); T(when (live.phase) { Phase.FAILED -> "Tap to fix"; Phase.DONE -> if (live.toMac) "On your Mac" else "On your phone"; Phase.MOVING -> Words.moving(live); Phase.WAITING -> "Still looking for your Mac"; Phase.OFFLINE -> "Your Mac will go offline. Tap to choose"; else -> "Connecting" }, 14, color = p.soft, tab = true)
+            Journey(live); T(if (live.phase == Phase.FAILED) Words.trouble(live).first else Names.show(live.title), 16, 600, lines = 1); T(when (live.phase) { Phase.FAILED -> "Tap to fix"; Phase.DONE -> if (live.toMac) "On your Mac" else "On your phone"; Phase.MOVING -> Words.moving(live); Phase.WAITING -> "Still looking for your Mac"; Phase.OFFLINE -> "Your Mac will go offline. Tap to choose"; else -> "Connecting" }, 14, color = p.soft, tab = true)
         }; Spacer(Modifier.height(16.dp)) }
         if (update.step in listOf(Update.Step.READY, Update.Step.LOADING, Update.Step.INSTALLING) || update.step == Update.Step.FAILED && update.sha.isNotEmpty()) item { Banner(
             if (update.step == Update.Step.FAILED) "The update did not finish" else "Flash ${update.version} is ready",
@@ -130,7 +131,7 @@ class Perm(val name: String, val why: String, val ok: Boolean, val go: () -> Uni
             val sh = RoundedCornerShape(if (i == 0) 28.dp else 0.dp, if (i == 0) 28.dp else 0.dp, if (i == shown.lastIndex) 28.dp else 0.dp, if (i == shown.lastIndex) 28.dp else 0.dp)
             Row(Modifier.fillMaxWidth().clip(sh).background(p.card).clickable(enabled = r.uri != null) { open(r) }.padding(start = 16.dp, end = 16.dp, top = if (i == 0) 16.dp else 10.dp, bottom = if (i == shown.lastIndex) 16.dp else 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
                 Box { Thumb(if (r.link) null else (r.uri ?: r.uris.firstOrNull())?.let(Uri::parse), r.ext, 48.dp, 14.dp, bitmap = pics[r.title]); Badge(r.toMac, Modifier.align(Alignment.BottomEnd).offset(7.dp, 5.dp)) }
-                Column(Modifier.weight(1f)) { T(r.title, 16, 600, lines = 1); T((if (r.toMac) "To Mac, " else "From Mac, ") + ago(r.time), 14, color = p.soft, lines = 1) }
+                Column(Modifier.weight(1f)) { T(Names.show(r.title), 16, 600, lines = 1); T((if (r.toMac) "To Mac, " else "From Mac, ") + ago(r.time), 14, color = p.soft, lines = 1) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (!r.link && r.text == null && (r.dir != null || r.uri != null)) Small("Show ${r.title} in its folder", { locate(r) }) { FolderIcon() }
                     if (r.text != null || r.uris.isNotEmpty()) Small("Send ${r.title} again", { again(r) }) { AgainIcon() }
@@ -152,7 +153,7 @@ object Recent {
     fun match(r: Past, q: String, only: Int): Boolean {
         val words = r.link || r.text != null; val media = r.mime.startsWith("image/") || r.mime.startsWith("video/")
         return when (only) { 1 -> r.toMac; 2 -> !r.toMac; 3 -> media; 4 -> !words && !media; 5 -> words; else -> true } &&
-            q.trim().split(' ').all { w -> r.title.contains(w, true) || r.ext.contains(w, true) || r.text?.contains(w, true) == true }
+            q.trim().split(' ').all { w -> r.title.contains(w, true) || Names.show(r.title).contains(w, true) || r.ext.contains(w, true) || r.text?.contains(w, true) == true }
     }
 }
 

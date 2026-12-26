@@ -159,6 +159,17 @@ class CoreTest {
         val (a, b) = run({ r, _ -> Transfer.send(r, "t", f.map { it.second }) { _, _ -> } }, { r, _ -> Transfer.receive(r, box) { _, _ -> } }); assertNull(a); assertNull(b)
     }
 
+    @Test fun namesAreReadable() {
+        assertEquals("Lockstar 7.0.00.14", Names.show("com.samsung.systemui.lockstar_7.0.00.14-700014000_minAPI35(arm64-v8a,armeabi-v7a)(nodpi)_apkmirror.com.apk"))
+        assertEquals("Whatsapp", Names.show("com.whatsapp.apk"))
+        assertEquals("Music 9.1", Names.show("com.spotify.music.android-v9.1.apk"))
+        assertEquals("Flash.apk", Names.show("Flash.apk"))
+        assertEquals("my.holiday.photo.jpg", Names.show("my.holiday.photo.jpg"))
+        assertEquals("3 photos", Names.show("3 photos"))
+        assertEquals("Quarterly report…version 3.pdf", Names.show("Quarterly report for the board, final version 3.pdf"))
+        assertEquals("A long sentence that was share…", Names.show("A long sentence that was shared as plain text"))
+    }
+
     @Test fun cancelReachesTheOtherSide() {
         val f = files("big" to 5_000_000); var n = 0L
         val (a, b) = run({ r, _ -> Transfer.send(r, "t", f.map { it.second }, { n > 1_000_000 }) { x, _ -> n = x } }, { r, _ -> Transfer.receive(r, Mem()) { _, _ -> } })

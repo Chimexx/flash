@@ -132,7 +132,7 @@ struct PanelView: View {
         s.past.filter { p in
             let media = ["image/", "video/"].contains { Job.mime(p.title).hasPrefix($0) } || ["JPG", "JPEG", "PNG", "HEIC", "GIF", "MP4", "MOV", "WEBP"].contains(p.ext)
             let kind = [true, p.toPhone, !p.toPhone, media, p.words][e.only]
-            return kind && e.find.split(separator: " ").allSatisfy { p.title.localizedCaseInsensitiveContains($0) || p.ext.localizedCaseInsensitiveContains($0) || p.text?.localizedCaseInsensitiveContains($0) == true }
+            return kind && e.find.split(separator: " ").allSatisfy { p.title.localizedCaseInsensitiveContains($0) || Names.show(p.title).localizedCaseInsensitiveContains($0) || p.ext.localizedCaseInsensitiveContains($0) || p.text?.localizedCaseInsensitiveContains($0) == true }
         }
     }
     private var search: some View {
@@ -175,7 +175,7 @@ struct PanelView: View {
     /// Problems need room for words, so the picture makes way.
     private func problem(_ l: Live) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(l.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+            Text(Names.show(l.title)).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
             Text(l.note).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             HStack(spacing: 8) { Button("Fix") { NotificationCenter.default.post(name: .showDoctor, object: nil) }.buttonStyle(Pill(height: 28)).help("Check what the connection needs"); Spacer(minLength: 0); Button(l.toPhone ? "Cancel" : "Close") { e.dismiss() }.buttonStyle(Pill(height: 28)); if l.toPhone { Button("Try again") { e.retry() }.buttonStyle(Pill(hot: true, height: 28)) } }
@@ -216,7 +216,7 @@ struct PanelView: View {
             }.frame(maxHeight: .infinity).animation(.easeOut(duration: 0.3), value: l.part).animation(.spring(response: 0.35, dampingFraction: 0.55), value: l.phase == .done)
         }
     }
-    private func head(_ l: Live) -> String { switch l.phase { case .done: return l.toPhone ? "On your phone" : l.title; case .askWifi: return "Pause your Wi-Fi?"; default: return l.title } }
+    private func head(_ l: Live) -> String { switch l.phase { case .done: return l.toPhone ? "On your phone" : Names.show(l.title); case .askWifi: return "Pause your Wi-Fi?"; default: return Names.show(l.title) } }
     private func sub(_ l: Live) -> String {
         switch l.phase {
         case .looking: return l.note.isEmpty ? "Looking for your phone" : l.note
@@ -233,7 +233,7 @@ struct PanelView: View {
         let there = p.path.map { FileManager.default.fileExists(atPath: $0) } ?? false
         return HStack(spacing: 11) {
             Tile(path: there ? p.path : nil, ext: p.ext)
-            VStack(alignment: .leading, spacing: 0) { Text(p.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle); Text((p.toPhone ? "To phone, " : "From phone, ") + ago(p.time)).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: 0) { Text(Names.show(p.title)).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).help(p.title); Text((p.toPhone ? "To phone, " : "From phone, ") + ago(p.time)).foregroundStyle(.secondary) }
             Spacer(minLength: 0); Image(systemName: p.toPhone ? "arrow.up" : "arrow.down").font(.system(size: 13, weight: .bold)).foregroundStyle(way(p.toPhone, scheme == .dark)).accessibilityLabel(p.toPhone ? "Sent" : "Received")
             if hover == p.id, Engine.canRepeat(p) { small("arrow.clockwise", "Send \(p.title) again") { e.again(p) } }
             if there, let x = p.path { FolderButton(name: p.title, path: x) }

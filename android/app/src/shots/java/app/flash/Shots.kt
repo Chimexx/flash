@@ -25,6 +25,7 @@ class Shots {
     private fun pic(sky: Int, sea: Int) = Bitmap.createBitmap(120, 120, Bitmap.Config.ARGB_8888).also { b -> val c = android.graphics.Canvas(b); val p = Paint(); p.color = sky; c.drawRect(0f, 0f, 120f, 72f, p); p.color = sea; c.drawRect(0f, 72f, 120f, 120f, p); p.color = 0xFFFFF3B8.toInt(); c.drawCircle(74f, 58f, 14f, p) }.asImageBitmap()
     private val pics by lazy { listOf(pic(0xFFF2985B.toInt(), 0xFF2F5673.toInt()), pic(0xFF46B1CF.toInt(), 0xFFE8C98D.toInt()), pic(0xFF31435A.toInt(), 0xFF182338.toInt())) }
     private fun shot(n: String, dark: Boolean = false, f: @Composable () -> Unit) = pz.snapshot(n) { CompositionLocalProvider(LocalPal provides if (dark) Dark else Light) { f() } }
+    private val LONG = "com.samsung.systemui.lockstar_7.0.00.14-700014000_minAPI35(arm64-v8a,armeabi-v7a)(nodpi)_apkmirror.com.apk"
     private val live = Live(true, "3 photos", Phase.MOVING, 46_000_000, 96_000_000, 2, 24_000_000)
     @Composable private fun over(dark: Boolean, l: Live) = Box(Modifier.fillMaxSize().background(Brush.verticalGradient(if (dark) listOf(Color(0xFF1B2745), Color(0xFF5A5F90)) else listOf(Color(0xFF1F6F99), Color(0xFFF3CF98)))).padding(10.dp), Alignment.BottomCenter) {
         Box(Modifier.clip(RoundedCornerShape(32.dp)).background(LocalPal.current.glass)) { PanelBody(l, "MacBook Air", pics, {}, {}, {}, {}) } }
@@ -54,7 +55,8 @@ class Shots {
             shot("10-wifi-$d", d) { over(d, live.copy(phase = Phase.FAILED, trouble = Trouble.Kind.WIFI_OFF)) }
             shot("15-lost-$d", d) { over(d, live.copy(phase = Phase.FAILED, trouble = Trouble.Kind.LOST)) }
             shot("16-offline-$d", d) { over(d, live.copy(phase = Phase.OFFLINE, left = 3)) }
-            shot("11-asleep-$d", d) { over(d, live.copy(phase = Phase.WAITING)) }
+            shot("17-long-$d", d) { over(d, live.copy(title = LONG, phase = Phase.FINDING, sent = 0, ext = "APK")) }
+            shot("11-asleep-$d", d) { over(d, live.copy(title = LONG, phase = Phase.WAITING)) }
         }
     }
 }

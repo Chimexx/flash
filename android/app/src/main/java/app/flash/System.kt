@@ -1,5 +1,6 @@
 package app.flash
 
+import app.flash.core.Names
 import android.annotation.SuppressLint
 import android.app.*
 import android.bluetooth.BluetoothManager
@@ -107,8 +108,9 @@ object Notes {
     private fun base(c: Context) = Notification.Builder(c, NEWS).setSmallIcon(R.drawable.ic_bolt).setColor(BLUE).setAutoCancel(true)
     private fun act(t: String, p: PendingIntent) = Notification.Action.Builder(null, t, p).build()
 
-    fun arrived(c: Context, title: String, bytes: Long, from: String, got: List<Pair<Uri, String>>) {
+    fun arrived(c: Context, name: String, bytes: Long, from: String, got: List<Pair<Uri, String>>) {
         if (got.isEmpty()) return
+        val title = Names.show(name)
         val id = next++; val uris = ArrayList(got.map { it.first }.take(200)); val one = got.size == 1
         val view = PendingIntent.getActivity(c, id * 10 + 7, open(c, got), PendingIntent.FLAG_IMMUTABLE)
         val type = if (got.all { it.second.startsWith("image/") }) "image/*" else if (one) got[0].second else "*/*"
@@ -133,7 +135,7 @@ object Notes {
         if (link) { val v = PendingIntent.getActivity(c, id * 10 + 7, Intent(Intent.ACTION_VIEW, Uri.parse(t.trim())).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE); b.setContentIntent(v).addAction(act("Open", v)) } else b.setContentIntent(copy)
         nm(c).notify(id, b.addAction(act("Copy", copy)).build())
     }
-    fun ask(c: Context, title: String, from: String, bytes: Long, pic: android.graphics.Bitmap?) = nm(c).notify(3, base(c).setAutoCancel(false).setContentTitle("Receive $title?").setContentText(if (bytes > 0) "From $from, ${size(bytes)}" else "From $from")
+    fun ask(c: Context, title: String, from: String, bytes: Long, pic: android.graphics.Bitmap?) = nm(c).notify(3, base(c).setAutoCancel(false).setContentTitle("Receive ${Names.show(title)}?").setContentText(if (bytes > 0) "From $from, ${size(bytes)}" else "From $from")
         .apply { if (pic != null) setLargeIcon(Icon.createWithBitmap(pic)) }
         .addAction(act("Receive", ActionReceiver.pending(c, "yes", null))).addAction(act("No", ActionReceiver.pending(c, "no", null))).setTimeoutAfter(90_000).build())
     fun clearAsk(c: Context) = nm(c).cancel(3)

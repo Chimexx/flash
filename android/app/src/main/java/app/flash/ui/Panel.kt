@@ -1,5 +1,6 @@
 package app.flash.ui
 
+import app.flash.core.Names
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -48,11 +49,11 @@ import app.flash.*
 @Composable fun PanelBody(l: Live, mac: String, thumbs: List<ImageBitmap> = emptyList(), cancel: () -> Unit, hide: () -> Unit, done: () -> Unit, main: () -> Unit, fix: () -> Unit = {}) {
     val p = LocalPal.current
     val trouble = if (l.phase == Phase.FAILED) Words.trouble(l) else null
-    val head = trouble?.first ?: when (l.phase) { Phase.DONE -> if (l.toMac) "On your Mac" else "On your phone"; Phase.WAITING -> "Still looking for your Mac"; Phase.OFFLINE -> "Your Mac will go offline"; else -> if (l.toMac) "${l.title} to $mac" else "${l.title} from $mac" }
+    val head = trouble?.first ?: when (l.phase) { Phase.DONE -> if (l.toMac) "On your Mac" else "On your phone"; Phase.WAITING -> "Still looking for your Mac"; Phase.OFFLINE -> "Your Mac will go offline"; else -> if (l.toMac) "${Names.show(l.title)} to $mac" else "${Names.show(l.title)} from $mac" }
     val sub = trouble?.second ?: when (l.phase) {
         Phase.FINDING -> l.detail.ifEmpty { "Looking for your Mac" }; Phase.CONNECTING -> l.detail.ifEmpty { "Connecting" }; Phase.ASKING -> "Accept it on your Mac"
-        Phase.WAITING -> "${l.title} will send as soon as it answers. If your Mac is asleep, open it. You can hide this."
-        Phase.OFFLINE -> "This is a big one. Your Mac leaves its Wi-Fi for about ${l.left} min while it arrives. It starts by itself in 15 seconds."
+        Phase.WAITING -> "${Names.show(l.title)} will send once it answers. If your Mac is asleep, open it."
+        Phase.OFFLINE -> "No Wi-Fi on your Mac for about ${l.left} min. Starts by itself in 15 seconds."
         Phase.DONE -> if (l.total > 0) "${size(l.total)}, saved in Downloads" else "Sent"
         else -> Words.moving(l)
     }

@@ -286,7 +286,7 @@ final class Engine: NSObject, ObservableObject, CBPeripheralManagerDelegate, UNU
         store.add(Past(title: t, toPhone: false, time: Date(), ext: Job.ext(b.saved.first?.lastPathComponent ?? ""), path: b.top?.path, link: nil, paths: b.saved.prefix(100).map(\.path), text: nil))
         chime("Glass"); if store.openArrivals { open(b.saved) }
         done("Saved in \((b.top?.deletingLastPathComponent() ?? store.folder).lastPathComponent)" + (n > 5_000_000 && rate > 0 ? ", \(pace(rate))" : ""))
-        notify(t.contains(" ") && b.saved.count > 1 ? "\(t) arrived" : t, "From \(store.phone?.name ?? "your phone"), \(size(n))", ["path": b.top?.path ?? ""], "file")
+        notify(t.contains(" ") && b.saved.count > 1 ? "\(t) arrived" : Names.show(t), "From \(store.phone?.name ?? "your phone"), \(size(n))", ["path": b.top?.path ?? ""], "file")
     }
     private func finished(_ j: Job, _ rate: Int64 = 0) {
         queue.removeAll { $0 === j }; down = nil; chime("Pop")

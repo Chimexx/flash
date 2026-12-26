@@ -121,6 +121,16 @@ check("cancel reaches the other side") {
     let (a, b) = try run({ r, _ in try Transfer.send(r, id: "t", files: f.map(\.1), stop: { n > 1_000_000 }) { x, _ in n = x } }, { r in try Transfer.receive(r, into: Mem()) { _, _ in } })
     try yes(a is Cancelled && b is Cancelled, "\(String(describing: a)) \(String(describing: b))")
 }
+check("names are readable") {
+    try eq("Lockstar 7.0.00.14", Names.show("com.samsung.systemui.lockstar_7.0.00.14-700014000_minAPI35(arm64-v8a,armeabi-v7a)(nodpi)_apkmirror.com.apk"), "show")
+    try eq("Whatsapp", Names.show("com.whatsapp.apk"), "show")
+    try eq("Music 9.1", Names.show("com.spotify.music.android-v9.1.apk"), "show")
+    try eq("Flash.apk", Names.show("Flash.apk"), "show")
+    try eq("my.holiday.photo.jpg", Names.show("my.holiday.photo.jpg"), "show")
+    try eq("3 photos", Names.show("3 photos"), "show")
+    try eq("Quarterly report…version 3.pdf", Names.show("Quarterly report for the board, final version 3.pdf"), "show")
+    try eq("A long sentence that was share…", Names.show("A long sentence that was shared as plain text"), "show")
+}
 #if canImport(Darwin)
 /// Two carriers joined by small pipes, like the two ends of a Bluetooth channel.
 func channel() -> (StreamCarrier, StreamCarrier) {

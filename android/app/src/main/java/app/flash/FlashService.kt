@@ -101,7 +101,7 @@ class FlashService : Service() {
         val b = Notification.Builder(this, Notes.QUIET).setSmallIcon(R.drawable.ic_bolt).setColor(0xFF1F5EFF.toInt()).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(PendingIntent.getActivity(this, 1, Intent(this, SendActivity::class.java).setAction("show").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE))
         if (l == null) return b.setContentTitle(if (holding) "Ready for more" else "Connecting to your Mac").build()
-        b.setContentTitle(if (l.toMac) "${l.title} to ${Store.mac.value?.name ?: "Mac"}" else "${l.title} from ${Store.mac.value?.name ?: "Mac"}")
+        b.setContentTitle(if (l.toMac) "${Names.show(l.title)} to ${Store.mac.value?.name ?: "Mac"}" else "${Names.show(l.title)} from ${Store.mac.value?.name ?: "Mac"}")
         if (l.phase == Phase.MOVING) b.setContentText(Words.moving(l)) else if (l.phase == Phase.OFFLINE) b.setContentText("Your Mac will be off its Wi-Fi for about ${l.left} min") else if (l.phase == Phase.WAITING) b.setContentText("Still looking for your Mac") else if (l.detail.isNotEmpty()) b.setContentText(l.detail)
         b.setProgress(100, if (l.total > 0) (l.sent * 100 / l.total).toInt() else 0, l.phase != Phase.MOVING)
         return b.addAction(Notification.Action.Builder(null, "Cancel", ActionReceiver.pending(this, "cancel", null)).build()).build()

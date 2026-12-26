@@ -66,6 +66,29 @@ object Names {
     }
     fun clean(p: String): String =
         p.split('/').filter { it !in listOf("", ".", "..") }.map(::part).filter { it.isNotEmpty() }.joinToString("/").ifEmpty { "file" }
+    private val apps = setOf("apk", "apks", "apkm", "xapk")
+    private val tops = setOf("com", "org", "net", "io", "dev", "app", "de", "me", "co", "ai", "tv", "uk", "fr", "eu", "in", "xyz")
+    private val dull = setOf("android", "app", "mobile", "client", "main", "release")
+    /**
+     * A name to read on screen; the file keeps its own. App files lose their package and build details
+     * ("com.samsung.systemui.lockstar_7.0.00.14-7000…" is "Lockstar 7.0.00.14"), and long names are cut in the middle.
+     */
+    fun show(n: String, max: Int = 30): String {
+        val dot = n.lastIndexOf('.'); val ext = if (dot > 0) n.substring(dot + 1) else ""
+        val real = ext.length in 1..5 && ext.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }; val stem = if (real) n.substring(0, dot) else n
+        if (real && ext.lowercase() in apps) {
+            val id = stem.takeWhile { it !in "_- (" }; var seg = id.split('.')
+            if (seg.size >= 2 && (seg.size > 2 || seg[0] in tops) && seg.all { s -> s.isNotEmpty() && (s[0] in 'a'..'z' || s[0] in 'A'..'Z') }) {
+                while (seg.size > 2 && seg.last().lowercase() in dull) seg = seg.dropLast(1)
+                val v = stem.drop(id.length).trimStart('_', '-', ' ', '(', 'v').takeWhile { it in '0'..'9' || it == '.' }.trim('.')
+                return listOf(seg.last().replaceFirstChar { it.uppercase() }, v).filter { it.isNotEmpty() }.joinToString(" ")
+            }
+        }
+        if (n.length <= max) return n
+        if (!real) return n.take(max - 1).dropLastWhile { it.isHighSurrogate() || it == ' ' } + "…"
+        val keep = max - 2 - ext.length; val front = keep * 2 / 3
+        return stem.take(front).dropLastWhile { it.isHighSurrogate() || it == ' ' } + "…" + stem.takeLast(keep - front).dropWhile { it.isLowSurrogate() || it == ' ' } + "." + ext
+    }
     fun unique(n: String, taken: (String) -> Boolean): String {
         if (!taken(n)) return n
         val d = n.lastIndexOf('.'); val stem = if (d > 0) n.substring(0, d) else n; val ext = if (d > 0) n.substring(d) else ""
