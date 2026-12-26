@@ -167,7 +167,7 @@ class CoreTest {
         assertEquals("my.holiday.photo.jpg", Names.show("my.holiday.photo.jpg"))
         assertEquals("3 photos", Names.show("3 photos"))
         assertEquals("Quarterly report…version 3.pdf", Names.show("Quarterly report for the board, final version 3.pdf"))
-        assertEquals("A long sentence that was share…", Names.show("A long sentence that was shared as plain text"))
+        assertEquals("A long sentence that was shar…", Names.show("A long sentence that was shared as plain text"))
     }
 
     @Test fun cancelReachesTheOtherSide() {

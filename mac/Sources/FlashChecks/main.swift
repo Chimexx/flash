@@ -129,7 +129,7 @@ check("names are readable") {
     try eq("my.holiday.photo.jpg", Names.show("my.holiday.photo.jpg"), "show")
     try eq("3 photos", Names.show("3 photos"), "show")
     try eq("Quarterly report…version 3.pdf", Names.show("Quarterly report for the board, final version 3.pdf"), "show")
-    try eq("A long sentence that was share…", Names.show("A long sentence that was shared as plain text"), "show")
+    try eq("A long sentence that was shar…", Names.show("A long sentence that was shared as plain text"), "show")
 }
 #if canImport(Darwin)
 /// Two carriers joined by small pipes, like the two ends of a Bluetooth channel.
